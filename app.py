@@ -22,6 +22,7 @@ runner = Runner(
 )
 
 USER_ID = "default_user"
+APP_NAME = "legal_rag_app"
 
 # Mount static files for UI
 app.mount("/static", StaticFiles(directory="static_ui"), name="static")
@@ -34,19 +35,33 @@ class ChatRequest(BaseModel):
 @app.post("/chat")
 async def chat(request: ChatRequest):
     try:
-        # Get or create session
-        try:
-            session = await session_service.get_session(
-                session_id=request.session_id,
-                user_id=USER_ID
-            )
-        except:
-            session = await session_service.create_session(
-                state={},
-                app_name="legal_rag_app",
+        # Try to get existing session
+        session = session_service.get_session(
+            app_name=APP_NAME,
+            session_id=request.session_id,
+            user_id=USER_ID
+        )
+        
+        # If session doesn't exist (returns None), create it
+        if session is None:
+            print(f"Session not found, creating new one with ID: {request.session_id}")
+            session = session_service.create_session(
+                app_name=APP_NAME,
                 user_id=USER_ID,
-                session_id=request.session_id
+                session_id=request.session_id,
+                state={}
             )
+            print(f"Session created: {session}")
+        else:
+            print(f"Using existing session: {session.id}")
+        
+        # Double-check session was created
+        if session is None:
+            print("ERROR: create_session returned None")
+            raise HTTPException(status_code=500, detail="Failed to create session")
+        
+        print(f"Session object: {session}")
+        print(f"Session ID: {session.id}")
         
         # Create message content
         content = types.Content(
@@ -56,19 +71,28 @@ async def chat(request: ChatRequest):
         
         # Run agent and collect response
         final_response = ""
+        print(f"Starting agent run with session ID: {session.id}")
+        
         async for event in runner.run_async(
             session_id=session.id,
             user_id=USER_ID,
             new_message=content
         ):
+            print(f"Event received: partial={event.partial}")
             # Get the final non-partial response
             if not event.partial and event.content and event.content.parts:
                 for part in event.content.parts:
                     if part.text:
                         final_response = part.text
+                        print(f"Got response: {final_response[:100]}...")
+        
+        if not final_response:
+            final_response = "I received your message but couldn't generate a response."
         
         return {"response": final_response, "session_id": request.session_id}
     
+    except HTTPException:
+        raise
     except Exception as e:
         print(f"Error in /chat: {str(e)}")
         import traceback
