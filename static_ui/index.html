@@ -3,22 +3,74 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>RAG Chat UI</title>
+    <title>RAG Agent Chat</title>
     <link rel="stylesheet" href="/static/styles.css">
 </head>
 <body>
-    <div class="chat-container">
-        <div class="chat-header">
-            <h1>RAG Agent Chat</h1>
+    <div class="background-pattern"></div>
+    
+    <div class="app">
+        <!-- Sidebar -->
+        <div class="sidebar" id="sidebar">
+            <div class="sidebar-header">
+                <h1>Vyoma<span class="ai">.AI</span></h1>
+                <button class="toggle-btn" id="toggleBtn">
+                    <svg class="toggle-icon" viewBox="0 0 24 24" fill="none">
+                        <path d="M21 6H3" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
+                        <path d="M15 12H3" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
+                        <path d="M17 18H3" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
+                    </svg>
+                </button>
+            </div>
+            
+            <div class="sidebar-menu">
+                <div class="chat-controls">
+                    <div class="controls-header">
+                        <button class="new-chat-btn" id="newChatBtn">
+                            <svg class="new-chat-icon" viewBox="0 0 24 24" fill="none">
+                                <path d="M12 5v14m-7-7h14" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
+                            </svg>
+                            <span>New Chat</span>
+                        </button>
+                    </div>
+                    
+                    <div class="search-wrapper">
+                        <div class="search-container">
+                            <svg class="search-icon" viewBox="0 0 24 24" fill="none">
+                                <circle cx="11" cy="11" r="8" stroke="currentColor" stroke-width="2"/>
+                                <path d="m21 21-4.35-4.35" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
+                            </svg>
+                            <input type="text" placeholder="Search conversations..." id="searchInput" class="search-input"/>
+                        </div>
+                    </div>
+                </div>
+                
+                <div class="chat-list" id="chatList">
+                    <!-- Chat items will be added here -->
+                </div>
+            </div>
         </div>
-        <div class="chat-history" id="chatHistory">
-            <!-- Messages will be appended here -->
-        </div>
-        <div class="chat-input">
-            <input type="text" id="user-input" placeholder="Type your legal question here..." />
-            <button id="send-button">Send</button>
-        </div>
+
+        <!-- Main Content -->
+        <main class="main-content" id="mainContent">
+            <div class="chat-container">
+                <div class="chat-messages" id="chatMessages">
+                    <div class="welcome-section" id="welcomeSection">
+                        <h2 class="welcome-title">Welcome to Vyoma.AI</h2>
+                        <p class="welcome-subtitle">Your intelligent AI assistant</p>
+                    </div>
+                </div>
+
+                <div class="input-container" id="inputContainer">
+                    <textarea id="userInput" class="input-field" placeholder="Type your message here..." rows="1"></textarea>
+                    <button id="sendButton" class="send-button" disabled>
+                        <span class="send-icon">→</span>
+                    </button>
+                </div>
+            </div>
+        </main>
     </div>
+
     <script src="/static/script.js"></script>
 </body>
 </html>

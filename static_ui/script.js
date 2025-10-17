@@ -1,42 +1,309 @@
+// State management
+let messages = [{ id: 1, content: "Hello! I'm your AI assistant. How can I help you today?", isUser: false, agent: 'AI Assistant' }];
+let sessionId = null;
+let isSending = false;
+let sidebarCollapsed = false;
+let chats = [];
+let activeChat = null;
+let searchQuery = '';
 
+// DOM elements
+const sidebar = document.getElementById('sidebar');
+const toggleBtn = document.getElementById('toggleBtn');
+const newChatBtn = document.getElementById('newChatBtn');
+const searchInput = document.getElementById('searchInput');
+const chatList = document.getElementById('chatList');
+const chatMessages = document.getElementById('chatMessages');
+const welcomeSection = document.getElementById('welcomeSection');
+const userInput = document.getElementById('userInput');
+const sendButton = document.getElementById('sendButton');
+const inputContainer = document.getElementById('inputContainer');
+const mainContent = document.getElementById('mainContent');
 
-const chatHistory = document.querySelector('.chat-history');
-const userInput = document.getElementById('user-input');
-const sendButton = document.getElementById('send-button');
+// Initialize
+function init() {
+    loadChatsFromStorage();
+    renderMessages();
+    setupEventListeners();
+}
 
-sendButton.addEventListener('click', sendMessage);
-userInput.addEventListener('keydown', (event) => {
-    if (event.key === 'Enter') {
+// Event listeners
+function setupEventListeners() {
+    toggleBtn.addEventListener('click', toggleSidebar);
+    newChatBtn.addEventListener('click', createNewChat);
+    searchInput.addEventListener('input', handleSearch);
+    userInput.addEventListener('input', handleInputChange);
+    userInput.addEventListener('keydown', handleKeyPress);
+    sendButton.addEventListener('click', sendMessage);
+}
+
+function toggleSidebar() {
+    sidebarCollapsed = !sidebarCollapsed;
+    sidebar.classList.toggle('collapsed');
+    mainContent.classList.toggle('expanded');
+}
+
+function handleInputChange() {
+    userInput.style.height = 'auto';
+    userInput.style.height = Math.min(userInput.scrollHeight, 120) + 'px';
+    sendButton.disabled = !userInput.value.trim() || isSending;
+}
+
+function handleKeyPress(e) {
+    if (e.key === 'Enter' && !e.shiftKey) {
+        e.preventDefault();
         sendMessage();
     }
-});
+}
 
+function handleSearch(e) {
+    searchQuery = e.target.value.toLowerCase();
+    renderChatList();
+}
+
+// Chat management
+function createNewChat() {
+    const newChat = {
+        id: `chat_${Date.now()}`,
+        name: 'New Chat',
+        messages: [{ id: 1, content: "Hello! I'm your AI assistant. How can I help you today?", isUser: false, agent: 'AI Assistant' }],
+        createdAt: new Date().toISOString(),
+        lastActivity: new Date().toISOString()
+    };
+    
+    chats.push(newChat);
+    activeChat = newChat.id;
+    messages = [...newChat.messages];
+    sessionId = null;
+    
+    saveChatsToStorage();
+    renderChatList();
+    renderMessages();
+}
+
+function switchChat(chatId) {
+    const chat = chats.find(c => c.id === chatId);
+    if (chat) {
+        activeChat = chatId;
+        messages = [...chat.messages];
+        sessionId = null;
+        saveChatsToStorage();
+        renderChatList();
+        renderMessages();
+    }
+}
+
+function deleteChat(chatId) {
+    if (chats.length <= 1) return;
+    
+    chats = chats.filter(chat => chat.id !== chatId);
+    
+    if (activeChat === chatId) {
+        activeChat = chats[0].id;
+        messages = [...chats[0].messages];
+    }
+    
+    saveChatsToStorage();
+    renderChatList();
+    renderMessages();
+}
+
+// Rendering
+function renderChatList() {
+    const filteredChats = chats.filter(chat => 
+        chat.name.toLowerCase().includes(searchQuery)
+    );
+    
+    chatList.innerHTML = filteredChats.map(chat => `
+        <div class="chat-item ${activeChat === chat.id ? 'active' : ''}" onclick="switchChat('${chat.id}')">
+            <span class="chat-name">${chat.name}</span>
+            ${chats.length > 1 ? `
+                <div class="chat-actions">
+                    <button class="delete-btn" onclick="event.stopPropagation(); deleteChat('${chat.id}')" title="Delete chat">
+                        <svg viewBox="0 0 24 24" fill="none">
+                            <path d="M3 6h18" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
+                            <path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+                            <path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+                        </svg>
+                    </button>
+                </div>
+            ` : ''}
+        </div>
+    `).join('');
+}
+
+function renderMessages() {
+    const hasUserMessages = messages.some(msg => msg.isUser);
+    
+    if (!hasUserMessages) {
+        welcomeSection.style.display = 'flex';
+        chatMessages.classList.add('centered');
+        inputContainer.classList.add('centered-input');
+    } else {
+        welcomeSection.style.display = 'none';
+        chatMessages.classList.remove('centered');
+        inputContainer.classList.remove('centered-input');
+    }
+    
+    const messagesHTML = messages.filter(msg => msg.isUser || !hasUserMessages || msg.id !== 1).map(msg => `
+        <div class="message ${msg.isUser ? 'user-message' : 'bot-message'} ${msg.isError ? 'error-message' : ''}">
+            ${!msg.isUser ? `<div class="agent-label">${msg.agent || 'AI Assistant'}</div>` : ''}
+            <div class="message-content">${msg.content.replace(/\n/g, '<br>')}</div>
+        </div>
+    `).join('');
+    
+    const existingMessages = chatMessages.querySelectorAll('.message');
+    existingMessages.forEach(el => el.remove());
+    
+    chatMessages.insertAdjacentHTML('beforeend', messagesHTML);
+    chatMessages.scrollTop = chatMessages.scrollHeight;
+}
+
+// Send message
 async function sendMessage() {
-    const userMessage = userInput.value;
-    if (userMessage.trim() !== '') {
-        appendMessage(userMessage, 'user');
-        userInput.value = '';
-        try {
-            const response = await fetch('/chat', {
-                method: 'POST',
-                headers: {
-                    'Content-Type': 'application/json',
-                },
-                body: JSON.stringify({ message: userMessage }),
-            });
-            const data = await response.json();
-            appendMessage(data.response, 'bot');
-        } catch (error) {
-            appendMessage('Error: Could not get response from server.', 'bot');
-            console.error('Error:', error);
+    if (!userInput.value.trim() || isSending) return;
+
+    const userMessage = {
+        id: Date.now(),
+        content: userInput.value,
+        isUser: true
+    };
+
+    messages.push(userMessage);
+    userInput.value = '';
+    userInput.style.height = 'auto';
+    isSending = true;
+    sendButton.disabled = true;
+    
+    renderMessages();
+    
+    // Show loading
+    const loadingMsg = {
+        id: Date.now() + 1,
+        content: 'Processing your request...',
+        isUser: false,
+        agent: 'AI Assistant',
+        isLoading: true
+    };
+    messages.push(loadingMsg);
+    
+    const loadingHTML = `
+        <div class="message bot-message loading-message" data-id="${loadingMsg.id}">
+            <div class="agent-label">AI Assistant</div>
+            <div class="loading">
+                <div class="loading-spinner"></div>
+                <span>Processing your request...</span>
+            </div>
+        </div>
+    `;
+    chatMessages.insertAdjacentHTML('beforeend', loadingHTML);
+    chatMessages.scrollTop = chatMessages.scrollHeight;
+
+    try {
+        const response = await fetch('/chat', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ 
+                message: userMessage.content,
+                session_id: sessionId || 'default_session'
+            })
+        });
+
+        const data = await response.json();
+        
+        if (data.session_id) {
+            sessionId = data.session_id;
+        }
+        
+        // Remove loading message
+        messages = messages.filter(m => m.id !== loadingMsg.id);
+        document.querySelector(`[data-id="${loadingMsg.id}"]`)?.remove();
+        
+        const botMessage = {
+            id: Date.now() + 2,
+            content: data.response,
+            isUser: false,
+            agent: 'AI Assistant'
+        };
+
+        messages.push(botMessage);
+        updateChatName();
+        saveMessagesToChat();
+        renderMessages();
+
+    } catch (error) {
+        messages = messages.filter(m => m.id !== loadingMsg.id);
+        document.querySelector(`[data-id="${loadingMsg.id}"]`)?.remove();
+        
+        const errorMessage = {
+            id: Date.now() + 2,
+            content: `Sorry, I encountered an error: ${error.message}`,
+            isUser: false,
+            agent: 'System',
+            isError: true
+        };
+        messages.push(errorMessage);
+        renderMessages();
+    } finally {
+        isSending = false;
+        sendButton.disabled = false;
+    }
+}
+
+// Storage
+function saveChatsToStorage() {
+    localStorage.setItem('rag_chats', JSON.stringify(chats));
+    localStorage.setItem('rag_active_chat', activeChat);
+}
+
+function loadChatsFromStorage() {
+    const savedChats = localStorage.getItem('rag_chats');
+    const savedActiveChat = localStorage.getItem('rag_active_chat');
+    
+    if (savedChats) {
+        chats = JSON.parse(savedChats);
+        if (savedActiveChat && chats.find(c => c.id === savedActiveChat)) {
+            activeChat = savedActiveChat;
+            const chat = chats.find(c => c.id === activeChat);
+            messages = [...chat.messages];
+        } else if (chats.length > 0) {
+            activeChat = chats[0].id;
+            messages = [...chats[0].messages];
+        }
+    } else {
+        createNewChat();
+    }
+    
+    renderChatList();
+}
+
+function saveMessagesToChat() {
+    if (activeChat) {
+        const chatIndex = chats.findIndex(c => c.id === activeChat);
+        if (chatIndex !== -1) {
+            chats[chatIndex].messages = [...messages];
+            chats[chatIndex].lastActivity = new Date().toISOString();
+            saveChatsToStorage();
         }
     }
 }
 
-function appendMessage(message, sender) {
-    const messageElement = document.createElement('div');
-    messageElement.classList.add('message', `${sender}-message`);
-    messageElement.innerText = message;
-    chatHistory.appendChild(messageElement);
-    chatHistory.scrollTop = chatHistory.scrollHeight;
+function updateChatName() {
+    const currentChat = chats.find(c => c.id === activeChat);
+    if (currentChat && currentChat.name === 'New Chat') {
+        const firstUserMessage = messages.find(msg => msg.isUser);
+        if (firstUserMessage) {
+            const words = firstUserMessage.content.trim().split(' ');
+            let chatName = words.slice(0, 3).join(' ');
+            if (chatName.length > 30) {
+                chatName = chatName.substring(0, 30) + '...';
+            }
+            currentChat.name = chatName;
+            saveChatsToStorage();
+            renderChatList();
+        }
+    }
 }
+
+// Initialize app
+init();
