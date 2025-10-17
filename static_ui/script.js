@@ -62,50 +62,61 @@ function handleSearch(e) {
 }
 
 // Chat management
-function createNewChat() {
-    const newChat = {
-        id: `chat_${Date.now()}`,
-        name: 'New Chat',
-        messages: [{ id: 1, content: "Hello! I'm your AI assistant. How can I help you today?", isUser: false, agent: 'AI Assistant' }],
-        createdAt: new Date().toISOString(),
-        lastActivity: new Date().toISOString()
-    };
-    
-    chats.push(newChat);
-    activeChat = newChat.id;
-    messages = [...newChat.messages];
-    sessionId = null;
-    
-    saveChatsToStorage();
-    renderChatList();
-    renderMessages();
-}
-
-function switchChat(chatId) {
-    const chat = chats.find(c => c.id === chatId);
-    if (chat) {
-        activeChat = chatId;
-        messages = [...chat.messages];
-        sessionId = null;
-        saveChatsToStorage();
+async function createNewChat() {
+    try {
+        const response = await fetch('/chats', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+                name: 'New Chat',
+                session_id: `session_${Date.now()}`
+            })
+        });
+        
+        const newChat = await response.json();
+        const chatObj = {
+            id: newChat.chat_id,
+            name: newChat.name,
+            created_at: new Date().toISOString(),
+            last_activity: new Date().toISOString()
+        };
+        
+        chats.unshift(chatObj);
+        activeChat = chatObj.id;
+        messages = [{ id: 1, content: "Hello! I'm your AI assistant. How can I help you today?", isUser: false, agent: 'AI Assistant' }];
+        sessionId = newChat.session_id;
+        
         renderChatList();
         renderMessages();
+    } catch (error) {
+        console.error('Error creating chat:', error);
     }
 }
 
-function deleteChat(chatId) {
+async function switchChat(chatId) {
+    activeChat = chatId;
+    const chat = chats.find(c => c.id === chatId);
+    sessionId = chat ? chat.session_id : null;
+    await loadChatMessages(chatId);
+    renderChatList();
+}
+
+async function deleteChat(chatId) {
     if (chats.length <= 1) return;
     
-    chats = chats.filter(chat => chat.id !== chatId);
-    
-    if (activeChat === chatId) {
-        activeChat = chats[0].id;
-        messages = [...chats[0].messages];
+    try {
+        await fetch(`/chats/${chatId}`, { method: 'DELETE' });
+        chats = chats.filter(chat => chat.id !== chatId);
+        
+        if (activeChat === chatId) {
+            activeChat = chats[0].id;
+            await loadChatMessages(activeChat);
+        }
+        
+        renderChatList();
+    } catch (error) {
+        console.error('Error deleting chat:', error);
     }
-    
-    saveChatsToStorage();
-    renderChatList();
-    renderMessages();
 }
 
 // Rendering
@@ -205,7 +216,8 @@ async function sendMessage() {
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ 
                 message: userMessage.content,
-                session_id: sessionId || 'default_session'
+                session_id: sessionId,
+                chat_id: activeChat
             })
         });
 
@@ -228,7 +240,6 @@ async function sendMessage() {
 
         messages.push(botMessage);
         updateChatName();
-        saveMessagesToChat();
         renderMessages();
 
     } catch (error) {
@@ -251,44 +262,47 @@ async function sendMessage() {
 }
 
 // Storage
-function saveChatsToStorage() {
-    localStorage.setItem('rag_chats', JSON.stringify(chats));
-    localStorage.setItem('rag_active_chat', activeChat);
-}
 
-function loadChatsFromStorage() {
-    const savedChats = localStorage.getItem('rag_chats');
-    const savedActiveChat = localStorage.getItem('rag_active_chat');
-    
-    if (savedChats) {
-        chats = JSON.parse(savedChats);
-        if (savedActiveChat && chats.find(c => c.id === savedActiveChat)) {
-            activeChat = savedActiveChat;
-            const chat = chats.find(c => c.id === activeChat);
-            messages = [...chat.messages];
-        } else if (chats.length > 0) {
+
+async function loadChatsFromStorage() {
+    try {
+        const response = await fetch('/chats');
+        chats = await response.json();
+        
+        if (chats.length > 0) {
             activeChat = chats[0].id;
-            messages = [...chats[0].messages];
+            sessionId = chats[0].session_id;
+            await loadChatMessages(activeChat);
+        } else {
+            await createNewChat();
         }
-    } else {
-        createNewChat();
+    } catch (error) {
+        console.error('Error loading chats:', error);
+        await createNewChat();
     }
     
     renderChatList();
 }
 
-function saveMessagesToChat() {
-    if (activeChat) {
-        const chatIndex = chats.findIndex(c => c.id === activeChat);
-        if (chatIndex !== -1) {
-            chats[chatIndex].messages = [...messages];
-            chats[chatIndex].lastActivity = new Date().toISOString();
-            saveChatsToStorage();
-        }
+async function loadChatMessages(chatId) {
+    try {
+        const response = await fetch(`/chats/${chatId}/messages`);
+        const msgs = await response.json();
+        messages = msgs.map((m, i) => ({
+            id: i + 1,
+            content: m.content,
+            isUser: m.role === 'user',
+            agent: m.role === 'assistant' ? 'AI Assistant' : undefined
+        }));
+        renderMessages();
+    } catch (error) {
+        console.error('Error loading messages:', error);
     }
 }
 
-function updateChatName() {
+
+
+async function updateChatName() {
     const currentChat = chats.find(c => c.id === activeChat);
     if (currentChat && currentChat.name === 'New Chat') {
         const firstUserMessage = messages.find(msg => msg.isUser);
@@ -298,9 +312,13 @@ function updateChatName() {
             if (chatName.length > 30) {
                 chatName = chatName.substring(0, 30) + '...';
             }
-            currentChat.name = chatName;
-            saveChatsToStorage();
-            renderChatList();
+            try {
+                await fetch(`/chats/${activeChat}?name=${encodeURIComponent(chatName)}`, { method: 'PUT' });
+                currentChat.name = chatName;
+                renderChatList();
+            } catch (error) {
+                console.error('Error updating chat name:', error);
+            }
         }
     }
 }
