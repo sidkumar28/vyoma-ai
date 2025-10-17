@@ -3,74 +3,563 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>RAG Agent Chat</title>
-    <link rel="stylesheet" href="/static/styles.css">
+    <title>Legal AI Assistant</title>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Roboto', sans-serif;
+            background: #343541;
+            color: #ececf1;
+            height: 100vh;
+            overflow: hidden;
+        }
+
+        .container {
+            display: flex;
+            height: 100vh;
+        }
+
+        /* Sidebar */
+        .sidebar {
+            width: 260px;
+            background: #202123;
+            display: flex;
+            flex-direction: column;
+            border-right: 1px solid #4d4d4f;
+            transition: transform 0.3s ease;
+        }
+
+        .sidebar-header {
+            padding: 12px;
+            border-bottom: 1px solid #4d4d4f;
+        }
+
+        .new-chat-btn {
+            width: 100%;
+            padding: 12px;
+            background: transparent;
+            border: 1px solid #4d4d4f;
+            color: #ececf1;
+            border-radius: 6px;
+            cursor: pointer;
+            font-size: 14px;
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            transition: background 0.2s;
+        }
+
+        .new-chat-btn:hover {
+            background: #2a2b32;
+        }
+
+        .chat-history {
+            flex: 1;
+            overflow-y: auto;
+            padding: 8px;
+        }
+
+        .chat-item {
+            padding: 12px;
+            margin-bottom: 4px;
+            border-radius: 6px;
+            cursor: pointer;
+            font-size: 14px;
+            color: #ececf1;
+            white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis;
+            transition: background 0.2s;
+        }
+
+        .chat-item:hover {
+            background: #2a2b32;
+        }
+
+        .chat-item.active {
+            background: #343541;
+        }
+
+        /* Main Content */
+        .main {
+            flex: 1;
+            display: flex;
+            flex-direction: column;
+            position: relative;
+        }
+
+        .messages-container {
+            flex: 1;
+            overflow-y: auto;
+            display: flex;
+            flex-direction: column;
+        }
+
+        .welcome {
+            flex: 1;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            flex-direction: column;
+            padding: 20px;
+        }
+
+        .welcome h1 {
+            font-size: 32px;
+            margin-bottom: 32px;
+            color: #ececf1;
+        }
+
+        .suggestions {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(250px, 1fr));
+            gap: 12px;
+            max-width: 900px;
+            width: 100%;
+        }
+
+        .suggestion-card {
+            padding: 16px;
+            background: #444654;
+            border: 1px solid #4d4d4f;
+            border-radius: 8px;
+            cursor: pointer;
+            transition: background 0.2s;
+            text-align: left;
+            color: #ececf1;
+            font-size: 14px;
+        }
+
+        .suggestion-card:hover {
+            background: #50535f;
+        }
+
+        /* Messages */
+        .message {
+            padding: 24px;
+            display: flex;
+            gap: 24px;
+        }
+
+        .message.user {
+            background: #343541;
+        }
+
+        .message.assistant {
+            background: #444654;
+        }
+
+        .avatar {
+            width: 30px;
+            height: 30px;
+            border-radius: 4px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            flex-shrink: 0;
+            font-weight: 600;
+            font-size: 14px;
+        }
+
+        .message.user .avatar {
+            background: #5b5d6b;
+            color: #fff;
+        }
+
+        .message.assistant .avatar {
+            background: #10a37f;
+            color: #fff;
+        }
+
+        .message-content {
+            flex: 1;
+            max-width: 800px;
+            line-height: 1.6;
+        }
+
+        /* Input Area */
+        .input-area {
+            padding: 24px;
+            background: #343541;
+        }
+
+        .input-wrapper {
+            max-width: 800px;
+            margin: 0 auto;
+            position: relative;
+        }
+
+        .input-box {
+            width: 100%;
+            background: #40414f;
+            border: 1px solid #4d4d4f;
+            border-radius: 12px;
+            padding: 12px 48px 12px 16px;
+            color: #ececf1;
+            font-size: 15px;
+            font-family: inherit;
+            resize: none;
+            outline: none;
+            max-height: 200px;
+            overflow-y: auto;
+        }
+
+        .input-box::placeholder {
+            color: #8e8ea0;
+        }
+
+        .send-btn {
+            position: absolute;
+            right: 12px;
+            bottom: 12px;
+            width: 32px;
+            height: 32px;
+            background: #19c37d;
+            border: none;
+            border-radius: 6px;
+            cursor: pointer;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            transition: background 0.2s;
+        }
+
+        .send-btn:disabled {
+            background: #4d4d4f;
+            cursor: not-allowed;
+        }
+
+        .send-btn:not(:disabled):hover {
+            background: #1a7f5a;
+        }
+
+        .send-btn svg {
+            width: 16px;
+            height: 16px;
+            fill: #fff;
+        }
+
+        /* Typing indicator */
+        .typing {
+            display: inline-flex;
+            gap: 4px;
+        }
+
+        .typing span {
+            width: 8px;
+            height: 8px;
+            background: #8e8ea0;
+            border-radius: 50%;
+            animation: typing 1.4s infinite;
+        }
+
+        .typing span:nth-child(2) {
+            animation-delay: 0.2s;
+        }
+
+        .typing span:nth-child(3) {
+            animation-delay: 0.4s;
+        }
+
+        @keyframes typing {
+            0%, 60%, 100% {
+                opacity: 0.3;
+            }
+            30% {
+                opacity: 1;
+            }
+        }
+
+        /* Scrollbar */
+        ::-webkit-scrollbar {
+            width: 8px;
+        }
+
+        ::-webkit-scrollbar-track {
+            background: transparent;
+        }
+
+        ::-webkit-scrollbar-thumb {
+            background: #565869;
+            border-radius: 4px;
+        }
+
+        ::-webkit-scrollbar-thumb:hover {
+            background: #6e6f7f;
+        }
+
+        /* Mobile */
+        @media (max-width: 768px) {
+            .sidebar {
+                position: absolute;
+                left: 0;
+                top: 0;
+                height: 100%;
+                z-index: 1000;
+                transform: translateX(-100%);
+            }
+
+            .sidebar.open {
+                transform: translateX(0);
+            }
+
+            .suggestions {
+                grid-template-columns: 1fr;
+            }
+        }
+    </style>
 </head>
 <body>
-    <div class="background-pattern"></div>
-    
-    <div class="app">
+    <div class="container">
         <!-- Sidebar -->
-        <div class="sidebar" id="sidebar">
+        <aside class="sidebar" id="sidebar">
             <div class="sidebar-header">
-                <h1>Vyoma<span class="ai">.AI</span></h1>
-                <button class="toggle-btn" id="toggleBtn">
-                    <svg class="toggle-icon" viewBox="0 0 24 24" fill="none">
-                        <path d="M21 6H3" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
-                        <path d="M15 12H3" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
-                        <path d="M17 18H3" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
+                <button class="new-chat-btn" id="newChatBtn">
+                    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                        <line x1="12" y1="5" x2="12" y2="19"></line>
+                        <line x1="5" y1="12" x2="19" y2="12"></line>
                     </svg>
+                    New chat
                 </button>
             </div>
-            
-            <div class="sidebar-menu">
-                <div class="chat-controls">
-                    <div class="controls-header">
-                        <button class="new-chat-btn" id="newChatBtn">
-                            <svg class="new-chat-icon" viewBox="0 0 24 24" fill="none">
-                                <path d="M12 5v14m-7-7h14" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
-                            </svg>
-                            <span>New Chat</span>
-                        </button>
-                    </div>
-                    
-                    <div class="search-wrapper">
-                        <div class="search-container">
-                            <svg class="search-icon" viewBox="0 0 24 24" fill="none">
-                                <circle cx="11" cy="11" r="8" stroke="currentColor" stroke-width="2"/>
-                                <path d="m21 21-4.35-4.35" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
-                            </svg>
-                            <input type="text" placeholder="Search conversations..." id="searchInput" class="search-input"/>
-                        </div>
-                    </div>
-                </div>
-                
-                <div class="chat-list" id="chatList">
-                    <!-- Chat items will be added here -->
-                </div>
+            <div class="chat-history" id="chatHistory">
+                <!-- Chat items will be added here -->
             </div>
-        </div>
+        </aside>
 
         <!-- Main Content -->
-        <main class="main-content" id="mainContent">
-            <div class="chat-container">
-                <div class="chat-messages" id="chatMessages">
-                    <div class="welcome-section" id="welcomeSection">
-                        <h2 class="welcome-title">Welcome to Vyoma.AI</h2>
-                        <p class="welcome-subtitle">Your intelligent AI assistant</p>
+        <main class="main">
+            <div class="messages-container" id="messagesContainer">
+                <div class="welcome" id="welcome">
+                    <h1>Legal AI Assistant</h1>
+                    <div class="suggestions">
+                        <button class="suggestion-card" data-query="What are the grounds for divorce under Hindu Marriage Act?">
+                            What are the grounds for divorce under Hindu Marriage Act?
+                        </button>
+                        <button class="suggestion-card" data-query="Explain Section 498A IPC">
+                            Explain Section 498A IPC
+                        </button>
+                        <button class="suggestion-card" data-query="How to file a PIL in Supreme Court?">
+                            How to file a PIL in Supreme Court?
+                        </button>
+                        <button class="suggestion-card" data-query="What is the procedure for bail application?">
+                            What is the procedure for bail application?
+                        </button>
                     </div>
                 </div>
+            </div>
 
-                <div class="input-container" id="inputContainer">
-                    <textarea id="userInput" class="input-field" placeholder="Type your message here..." rows="1"></textarea>
-                    <button id="sendButton" class="send-button" disabled>
-                        <span class="send-icon">→</span>
+            <!-- Input Area -->
+            <div class="input-area">
+                <div class="input-wrapper">
+                    <textarea 
+                        id="userInput" 
+                        class="input-box" 
+                        placeholder="Ask about Indian laws, Supreme Court cases..."
+                        rows="1"
+                    ></textarea>
+                    <button id="sendBtn" class="send-btn" disabled>
+                        <svg viewBox="0 0 24 24">
+                            <path d="M2.01 21L23 12 2.01 3 2 10l15 2-15 2z"/>
+                        </svg>
                     </button>
                 </div>
             </div>
         </main>
     </div>
 
-    <script src="/static/script.js"></script>
+    <script>
+        const userInput = document.getElementById('userInput');
+        const sendBtn = document.getElementById('sendBtn');
+        const messagesContainer = document.getElementById('messagesContainer');
+        const welcome = document.getElementById('welcome');
+        const newChatBtn = document.getElementById('newChatBtn');
+        const chatHistory = document.getElementById('chatHistory');
+
+        let messages = [];
+        let sessionId = generateSessionId();
+        let isSending = false;
+        let messageIdCounter = 0;
+
+        // Auto-resize textarea
+        userInput.addEventListener('input', function() {
+            this.style.height = 'auto';
+            this.style.height = Math.min(this.scrollHeight, 200) + 'px';
+            sendBtn.disabled = !this.value.trim() || isSending;
+        });
+
+        // Send message on Enter (not Shift+Enter)
+        userInput.addEventListener('keydown', function(e) {
+            if (e.key === 'Enter' && !e.shiftKey) {
+                e.preventDefault();
+                sendMessage();
+            }
+        });
+
+        sendBtn.addEventListener('click', sendMessage);
+
+        // Suggestion cards
+        document.querySelectorAll('.suggestion-card').forEach(card => {
+            card.addEventListener('click', function() {
+                userInput.value = this.dataset.query;
+                userInput.dispatchEvent(new Event('input'));
+                sendMessage();
+            });
+        });
+
+        async function sendMessage() {
+            const text = userInput.value.trim();
+            if (!text || isSending) return;
+
+            isSending = true;
+            sendBtn.disabled = true;
+
+            // Hide welcome screen
+            if (welcome.style.display !== 'none') {
+                welcome.style.display = 'none';
+            }
+
+            // Add user message
+            addMessage('user', text);
+
+            // Clear input
+            userInput.value = '';
+            userInput.style.height = 'auto';
+
+            // Show typing indicator
+            const typingId = showTypingIndicator();
+
+            try {
+                const response = await fetch('/chat', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ 
+                        message: text,
+                        session_id: sessionId
+                    })
+                });
+
+                if (!response.ok) {
+                    throw new Error(`HTTP ${response.status}`);
+                }
+
+                const data = await response.json();
+                
+                // Remove typing indicator
+                removeMessage(typingId);
+
+                // Add assistant response
+                if (data.response) {
+                    addMessage('assistant', data.response);
+                    
+                    // Save to chat history on first message
+                    if (messages.filter(m => m.role === 'user').length === 1) {
+                        addChatToHistory(text);
+                    }
+                } else {
+                    throw new Error('Invalid response format');
+                }
+
+            } catch (error) {
+                removeMessage(typingId);
+                addMessage('assistant', `Error: ${error.message}. Please try again.`);
+                console.error('Chat error:', error);
+            } finally {
+                isSending = false;
+                sendBtn.disabled = false;
+            }
+        }
+
+        function addMessage(role, content) {
+            const messageDiv = document.createElement('div');
+            messageDiv.className = `message ${role}`;
+
+            const avatar = document.createElement('div');
+            avatar.className = 'avatar';
+            avatar.textContent = role === 'user' ? 'U' : '⚖️';
+
+            const contentDiv = document.createElement('div');
+            contentDiv.className = 'message-content';
+            contentDiv.textContent = content;
+
+            messageDiv.appendChild(avatar);
+            messageDiv.appendChild(contentDiv);
+            messagesContainer.appendChild(messageDiv);
+
+            messagesContainer.scrollTop = messagesContainer.scrollHeight;
+
+            messages.push({ role, content });
+
+            // Limit message history to prevent DOM bloat
+            if (messages.length > 500) {
+                const firstMsg = messagesContainer.querySelector('.message');
+                if (firstMsg) firstMsg.remove();
+                messages.shift();
+            }
+        }
+
+        function showTypingIndicator() {
+            const id = `typing_${++messageIdCounter}`;
+            const messageDiv = document.createElement('div');
+            messageDiv.className = 'message assistant';
+            messageDiv.dataset.id = id;
+
+            const avatar = document.createElement('div');
+            avatar.className = 'avatar';
+            avatar.textContent = '⚖️';
+
+            const contentDiv = document.createElement('div');
+            contentDiv.className = 'message-content';
+            contentDiv.innerHTML = '<div class="typing"><span></span><span></span><span></span></div>';
+
+            messageDiv.appendChild(avatar);
+            messageDiv.appendChild(contentDiv);
+            messagesContainer.appendChild(messageDiv);
+
+            messagesContainer.scrollTop = messagesContainer.scrollHeight;
+
+            return id;
+        }
+
+        function removeMessage(id) {
+            const msg = messagesContainer.querySelector(`[data-id="${id}"]`);
+            if (msg) msg.remove();
+        }
+
+        function addChatToHistory(title) {
+            const chatItem = document.createElement('div');
+            chatItem.className = 'chat-item active';
+            chatItem.textContent = title.substring(0, 40) + (title.length > 40 ? '...' : '');
+            chatItem.dataset.sessionId = sessionId;
+
+            chatHistory.querySelectorAll('.chat-item').forEach(item => {
+                item.classList.remove('active');
+            });
+
+            chatHistory.insertBefore(chatItem, chatHistory.firstChild);
+        }
+
+        function generateSessionId() {
+            return `session_${Date.now()}_${Math.random().toString(36).slice(2, 11)}`;
+        }
+
+        newChatBtn.addEventListener('click', () => {
+            messages = [];
+            sessionId = generateSessionId();
+            messagesContainer.innerHTML = '';
+            messagesContainer.appendChild(welcome);
+            welcome.style.display = 'flex';
+            isSending = false;
+
+            chatHistory.querySelectorAll('.chat-item').forEach(item => {
+                item.classList.remove('active');
+            });
+        });
+    </script>
 </body>
 </html>
