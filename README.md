@@ -123,3 +123,14 @@ If you encounter issues:
 - [Vertex AI RAG Documentation](https://cloud.google.com/vertex-ai/generative-ai/docs/rag-overview)
 - [Google Agent Development Kit (ADK) Documentation](https://github.com/google/agents-framework)
 - [Google Cloud Authentication Guide](https://cloud.google.com/docs/authentication)
+
+## Running the Agent
+
+To run the agent, use the following command:
+
+```bash
+python app.py
+```
+
+This will start a FastAPI server on port 8000. You can access the agent interface at `http://localhost:8000`.
+

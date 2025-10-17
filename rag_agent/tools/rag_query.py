@@ -3,15 +3,17 @@ Tool for querying Vertex AI RAG corpora and retrieving relevant information.
 """
 
 import logging
-
 from google.adk.tools.tool_context import ToolContext
 from vertexai import rag
 
-from ..config import (
-    DEFAULT_DISTANCE_THRESHOLD,
+from rag_agent.config import (
+    PROJECT_ID,
+    LOCATION,
     DEFAULT_TOP_K,
+    DEFAULT_DISTANCE_THRESHOLD
 )
-from .utils import check_corpus_exists, get_corpus_resource_name
+
+from rag_agent.tools.utils import check_corpus_exists, get_corpus_resource_name
 
 
 def rag_query(
@@ -32,7 +34,6 @@ def rag_query(
         dict: The query results and status
     """
     try:
-
         # Check if the corpus exists
         if not check_corpus_exists(corpus_name, tool_context):
             return {
@@ -52,7 +53,7 @@ def rag_query(
         )
 
         # Perform the query
-        print("Performing retrieval query...")
+        logging.info(f"Performing retrieval query on corpus '{corpus_name}' with query: '{query}'")
         response = rag.retrieval_query(
             rag_resources=[
                 rag.RagResource(
