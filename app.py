@@ -43,6 +43,10 @@ GOOGLE_CLIENT_ID = os.getenv("GOOGLE_CLIENT_ID")
 GOOGLE_CLIENT_SECRET = os.getenv("GOOGLE_CLIENT_SECRET")
 REDIRECT_URI = "http://localhost:8000/auth/callback"
 
+# Excluded emails from trial restrictions
+EXCLUDED_EMAILS = ["harshadpotdar02@gmail.com", "hpotdar51@gmail.com"]
+TRIAL_DAYS = 14
+
 if not GOOGLE_CLIENT_ID or not GOOGLE_CLIENT_SECRET:
     logger.warning("Google OAuth credentials not found in .env file")
     logger.warning("Please add GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET to rag_agent/.env")
@@ -176,6 +180,16 @@ class Message(BaseModel):
 class Chat(BaseModel):
     name: str
     session_id: str
+
+
+def check_trial_status(user):
+    """Check if user's trial has expired"""
+    if user["email"] in EXCLUDED_EMAILS:
+        return True
+    
+    created_at = datetime.fromisoformat(user["created_at"])
+    days_since_registration = (datetime.now(timezone.utc) - created_at).days
+    return days_since_registration < TRIAL_DAYS
 
 
 @app.post("/chat")
@@ -320,6 +334,9 @@ async def create_chat(chat: Chat, token: str):
     if not user:
         raise HTTPException(status_code=401, detail="Unauthorized")
     
+    if not check_trial_status(user):
+        raise HTTPException(status_code=403, detail="trial_expired")
+    
     chat_doc = {
         "_id": f"chat_{datetime.now(timezone.utc).timestamp()}",
         "name": chat.name,
@@ -342,6 +359,9 @@ async def get_chats(token: str):
     user = users_collection.find_one({"session_token": token})
     if not user:
         raise HTTPException(status_code=401, detail="Unauthorized")
+    
+    if not check_trial_status(user):
+        raise HTTPException(status_code=403, detail="trial_expired")
     
     chats = list(chats_collection.find({"user_id": user["_id"]}).sort("last_activity", -1))
     for chat in chats:
@@ -483,11 +503,18 @@ async def get_current_user(token: str):
     if not user:
         raise HTTPException(status_code=401, detail="Invalid token")
     
+    created_at = datetime.fromisoformat(user["created_at"])
+    days_since_registration = (datetime.now(timezone.utc) - created_at).days
+    days_remaining = max(0, TRIAL_DAYS - days_since_registration)
+    is_trial_active = check_trial_status(user)
+    
     return {
         "user_id": user["_id"],
         "email": user["email"],
         "name": user.get("name", user["email"].split('@')[0]),
-        "picture": user.get("picture")
+        "picture": user.get("picture"),
+        "trial_days_remaining": days_remaining if user["email"] not in EXCLUDED_EMAILS else None,
+        "is_trial_active": is_trial_active
     }
 
 

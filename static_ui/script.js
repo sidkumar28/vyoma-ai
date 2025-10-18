@@ -85,7 +85,17 @@ function updateUserProfile() {
     if (!currentUser) return;
     
     document.getElementById('userName').textContent = currentUser.name;
-    document.getElementById('userEmail').textContent = currentUser.email;
+    
+    // Show trial info if applicable
+    const emailEl = document.getElementById('userEmail');
+    if (currentUser.trial_days_remaining !== null && currentUser.trial_days_remaining !== undefined) {
+        emailEl.textContent = `${currentUser.email} (Trial: ${currentUser.trial_days_remaining} days left)`;
+        if (currentUser.trial_days_remaining <= 3) {
+            emailEl.style.color = '#e74c3c';
+        }
+    } else {
+        emailEl.textContent = currentUser.email;
+    }
     
     const avatar = document.getElementById('userAvatar');
     if (currentUser.picture) {
@@ -93,6 +103,28 @@ function updateUserProfile() {
     } else {
         avatar.src = `https://ui-avatars.com/api/?name=${encodeURIComponent(currentUser.name)}&background=6b8e78&color=fff`;
     }
+    
+    // Check if trial expired
+    if (!currentUser.is_trial_active) {
+        showTrialExpiredModal();
+    }
+}
+
+function showTrialExpiredModal() {
+    const modal = document.createElement('div');
+    modal.style.cssText = 'position:fixed;top:0;left:0;right:0;bottom:0;background:rgba(0,0,0,0.8);display:flex;align-items:center;justify-content:center;z-index:10000';
+    modal.innerHTML = `
+        <div style="background:#fff;padding:40px;border-radius:12px;max-width:500px;text-align:center">
+            <h2 style="color:#e74c3c;margin-bottom:20px">Free Trial Expired</h2>
+            <p style="color:#333;margin-bottom:30px;line-height:1.6">
+                Your 14-day free trial has ended. To continue using Vyoma.AI, please upgrade to a paid plan.
+            </p>
+            <button onclick="handleLogout()" style="background:#6b8e78;color:#fff;border:none;padding:12px 30px;border-radius:8px;cursor:pointer;font-size:16px">
+                Logout
+            </button>
+        </div>
+    `;
+    document.body.appendChild(modal);
 }
 
 function handleLogout() {
@@ -148,6 +180,14 @@ async function createNewChat() {
                 session_id: `session_${Date.now()}`
             })
         });
+        
+        if (response.status === 403) {
+            const data = await response.json();
+            if (data.detail === 'trial_expired') {
+                showTrialExpiredModal();
+                return;
+            }
+        }
         
         const newChat = await response.json();
         const chatObj = {
@@ -344,6 +384,15 @@ async function loadChatsFromStorage() {
     try {
         const token = localStorage.getItem('token');
         const response = await fetch(`/chats?token=${token}`);
+        
+        if (response.status === 403) {
+            const data = await response.json();
+            if (data.detail === 'trial_expired') {
+                showTrialExpiredModal();
+                return;
+            }
+        }
+        
         chats = await response.json();
         
         if (chats.length > 0) {
