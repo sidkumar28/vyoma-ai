@@ -1,5 +1,5 @@
 // State management
-let messages = [{ id: 1, content: "Hello! I'm your AI assistant. How can I help you today?", isUser: false, agent: 'AI Assistant' }];
+let messages = [{ id: 1, content: "Hello! I'm Vyoma AI, your legal research assistant. How can I help you today?", isUser: false, agent: 'Vyoma AI' }];
 let sessionId = null;
 let isSending = false;
 let sidebarCollapsed = false;
@@ -199,7 +199,7 @@ async function createNewChat() {
         
         chats.unshift(chatObj);
         activeChat = chatObj.id;
-        messages = [{ id: 1, content: "Hello! I'm your AI assistant. How can I help you today?", isUser: false, agent: 'AI Assistant' }];
+        messages = [{ id: 1, content: "Hello! I'm Vyoma AI, your legal research assistant. How can I help you today?", isUser: false, agent: 'Vyoma AI' }];
         sessionId = newChat.session_id;
         
         renderChatList();
@@ -274,7 +274,7 @@ function renderMessages() {
     
     const messagesHTML = messages.filter(msg => msg.isUser || !hasUserMessages || msg.id !== 1).map(msg => `
         <div class="message ${msg.isUser ? 'user-message' : 'bot-message'} ${msg.isError ? 'error-message' : ''}">
-            ${!msg.isUser ? `<div class="agent-label">${msg.agent || 'AI Assistant'}</div>` : ''}
+            ${!msg.isUser ? `<div class="agent-label">${msg.agent || 'Vyoma AI'}</div>` : ''}
             <div class="message-content">${msg.content.replace(/\n/g, '<br>')}</div>
         </div>
     `).join('');
@@ -309,14 +309,14 @@ async function sendMessage() {
         id: Date.now() + 1,
         content: 'Processing your request...',
         isUser: false,
-        agent: 'AI Assistant',
+        agent: 'Vyoma AI',
         isLoading: true
     };
     messages.push(loadingMsg);
     
     const loadingHTML = `
         <div class="message bot-message loading-message" data-id="${loadingMsg.id}">
-            <div class="agent-label">AI Assistant</div>
+            <div class="agent-label">Vyoma AI</div>
             <div class="loading">
                 <div class="loading-spinner"></div>
                 <span>Processing your request...</span>
@@ -351,7 +351,8 @@ async function sendMessage() {
             id: Date.now() + 2,
             content: data.response,
             isUser: false,
-            agent: 'AI Assistant'
+            agent: 'Vyoma AI',
+            toolCalls: data.tool_calls || []
         };
 
         messages.push(botMessage);
@@ -418,7 +419,7 @@ async function loadChatMessages(chatId) {
             id: i + 1,
             content: m.content,
             isUser: m.role === 'user',
-            agent: m.role === 'assistant' ? 'AI Assistant' : undefined
+            agent: m.role === 'assistant' ? 'Vyoma AI' : undefined
         }));
         renderMessages();
     } catch (error) {
