@@ -251,7 +251,6 @@ async def chat(request: ChatRequest):
         
         # Run agent with proper error handling
         final_response = ""
-        tool_calls = []
         logger.info(f"Starting agent run with session ID: {session.id}")
         
         try:
@@ -261,15 +260,6 @@ async def chat(request: ChatRequest):
                 new_message=content
             ):
                 logger.debug(f"Event received: partial={event.partial}")
-                
-                # Track tool calls
-                if hasattr(event, 'tool_calls') and event.tool_calls:
-                    for tool_call in event.tool_calls:
-                        tool_name = tool_call.name if hasattr(tool_call, 'name') else 'unknown'
-                        if tool_name not in [t['name'] for t in tool_calls]:
-                            tool_calls.append({'name': tool_name})
-                            logger.info(f"Tool called: {tool_name}")
-                
                 if not event.partial and event.content and event.content.parts:
                     for part in event.content.parts:
                         if part.text:
@@ -315,7 +305,7 @@ async def chat(request: ChatRequest):
             except Exception as e:
                 logger.error(f"Error saving messages to MongoDB: {str(e)}")
         
-        return {"response": final_response, "session_id": request.session_id, "tool_calls": tool_calls}
+        return {"response": final_response, "session_id": request.session_id}
     
     except HTTPException:
         raise

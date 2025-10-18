@@ -1,5 +1,22 @@
+// Welcome quotes
+const welcomeQuotes = [
+    "Let's make sense of the fine print, {name}",
+    "Ready to decode the legal jargon?",
+    "Alright {name}, let's make law simple",
+    "I've got your back, legally speaking",
+    "Your legal clarity starts now",
+    "Time to see what the law really says"
+];
+
+const suggestionCards = [
+    { icon: '📋', title: 'Case Research', prompt: 'Help me research relevant case law' },
+    { icon: '⚖️', title: 'Legal Reasoning', prompt: 'Explain the legal reasoning behind this' },
+    { icon: '📖', title: 'Statute Analysis', prompt: 'Analyze this statute for me' },
+    { icon: '🔍', title: 'Precedent Search', prompt: 'Find precedents for my case' }
+];
+
 // State management
-let messages = [{ id: 1, content: "Hello! I'm Vyoma AI, your legal research assistant. How can I help you today?", isUser: false, agent: 'Vyoma AI' }];
+let messages = [];
 let sessionId = null;
 let isSending = false;
 let sidebarCollapsed = false;
@@ -7,6 +24,12 @@ let chats = [];
 let activeChat = null;
 let searchQuery = '';
 let currentUser = null;
+
+function getRandomQuote() {
+    const quote = welcomeQuotes[Math.floor(Math.random() * welcomeQuotes.length)];
+    const userName = currentUser ? currentUser.name.split(' ')[0] : 'there';
+    return quote.replace(/{name}/g, userName);
+}
 
 // DOM elements
 const sidebar = document.getElementById('sidebar');
@@ -104,6 +127,12 @@ function updateUserProfile() {
         avatar.src = `https://ui-avatars.com/api/?name=${encodeURIComponent(currentUser.name)}&background=6b8e78&color=fff`;
     }
     
+    // Update welcome title with random quote
+    const welcomeTitle = document.querySelector('.welcome-title');
+    if (welcomeTitle) {
+        welcomeTitle.textContent = getRandomQuote();
+    }
+    
     // Check if trial expired
     if (!currentUser.is_trial_active) {
         showTrialExpiredModal();
@@ -199,8 +228,18 @@ async function createNewChat() {
         
         chats.unshift(chatObj);
         activeChat = chatObj.id;
-        messages = [{ id: 1, content: "Hello! I'm Vyoma AI, your legal research assistant. How can I help you today?", isUser: false, agent: 'Vyoma AI' }];
+        messages = [];
         sessionId = newChat.session_id;
+        
+        // Update welcome title with new random quote and animation
+        const welcomeTitle = document.querySelector('.welcome-title');
+        if (welcomeTitle) {
+            welcomeTitle.style.animation = 'none';
+            setTimeout(() => {
+                welcomeTitle.textContent = getRandomQuote();
+                welcomeTitle.style.animation = 'fadeInUp 0.8s ease-out';
+            }, 10);
+        }
         
         renderChatList();
         renderMessages();
@@ -260,7 +299,7 @@ function renderChatList() {
 }
 
 function renderMessages() {
-    const hasUserMessages = messages.some(msg => msg.isUser);
+    const hasUserMessages = messages.length > 0 && messages.some(msg => msg.isUser);
     
     if (!hasUserMessages) {
         welcomeSection.style.display = 'flex';
@@ -351,8 +390,7 @@ async function sendMessage() {
             id: Date.now() + 2,
             content: data.response,
             isUser: false,
-            agent: 'Vyoma AI',
-            toolCalls: data.tool_calls || []
+            agent: 'Vyoma AI'
         };
 
         messages.push(botMessage);
