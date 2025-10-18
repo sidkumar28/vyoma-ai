@@ -2,18 +2,30 @@ import os
 import uvicorn
 import webbrowser
 import threading
-from datetime import datetime, timezone
-from fastapi import FastAPI, HTTPException
+import secrets
+import asyncio
+import logging
+from datetime import datetime, timezone, timedelta
+from collections import deque
+from fastapi import FastAPI, HTTPException, Request
 from fastapi.staticfiles import StaticFiles
-from fastapi.responses import HTMLResponse
+from fastapi.responses import HTMLResponse, RedirectResponse
 from pydantic import BaseModel
 from typing import List, Optional
 from pymongo import MongoClient
 from google.adk.runners import Runner
 from google.adk.sessions import BaseSessionService, Session
 from google.genai import types
-from typing import List
+from google_auth_oauthlib.flow import Flow
+from google.auth.transport import requests as google_requests
 from rag_agent.agent import root_agent
+from dotenv import load_dotenv
+
+load_dotenv("rag_agent/.env")
+
+# Configure logging
+logging.basicConfig(level=logging.INFO)
+logger = logging.getLogger(__name__)
 
 app = FastAPI()
 
@@ -24,13 +36,73 @@ db = client["vyoma_ai"]
 chats_collection = db["chats"]
 messages_collection = db["messages"]
 sessions_collection = db["sessions"]
+users_collection = db["users"]
+
+# OAuth configuration
+GOOGLE_CLIENT_ID = os.getenv("GOOGLE_CLIENT_ID")
+GOOGLE_CLIENT_SECRET = os.getenv("GOOGLE_CLIENT_SECRET")
+REDIRECT_URI = "http://localhost:8000/auth/callback"
+
+if not GOOGLE_CLIENT_ID or not GOOGLE_CLIENT_SECRET:
+    logger.warning("Google OAuth credentials not found in .env file")
+    logger.warning("Please add GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET to rag_agent/.env")
+
+
+# Rate limiter class
+class RateLimiter:
+    def __init__(self, max_requests=8, time_window=60):
+        """
+        Rate limiter: max_requests per time_window seconds
+        Conservative: 8 requests per minute (RagManagedDb Basic can handle ~10-15)
+        """
+        self.max_requests = max_requests
+        self.time_window = time_window
+        self.requests = deque()
+        self.lock = asyncio.Lock()
+    
+    async def acquire(self):
+        async with self.lock:
+            now = datetime.now(timezone.utc)
+            
+            # Remove requests outside time window
+            while self.requests and (now - self.requests[0]).total_seconds() > self.time_window:
+                self.requests.popleft()
+            
+            # If at limit, calculate wait time
+            if len(self.requests) >= self.max_requests:
+                oldest = self.requests[0]
+                wait_until = oldest + timedelta(seconds=self.time_window)
+                sleep_time = (wait_until - now).total_seconds()
+                
+                if sleep_time > 0:
+                    logger.warning(f"Rate limit reached. Waiting {sleep_time:.1f}s...")
+                    await asyncio.sleep(sleep_time)
+                    # Recurse after sleeping
+                    return await self.acquire()
+            
+            # Record this request
+            self.requests.append(now)
+
+
+# Initialize rate limiter (8 RAG queries per minute)
+rag_rate_limiter = RateLimiter(max_requests=10, time_window=60)
+
 
 # MongoDB-backed session service
 class MongoSessionService(BaseSessionService):
     def get_session(self, app_name: str, session_id: str, user_id: str):
-        session_doc = sessions_collection.find_one({"session_id": session_id, "app_name": app_name, "user_id": user_id})
+        session_doc = sessions_collection.find_one({
+            "session_id": session_id,
+            "app_name": app_name,
+            "user_id": user_id
+        })
         if session_doc:
-            return Session(id=session_doc["session_id"], app_name=app_name, user_id=user_id, state=session_doc.get("state", {}))
+            return Session(
+                id=session_doc["session_id"],
+                app_name=app_name,
+                user_id=user_id,
+                state=session_doc.get("state", {})
+            )
         return None
     
     def create_session(self, app_name: str, user_id: str, session_id: str, state: dict):
@@ -51,14 +123,27 @@ class MongoSessionService(BaseSessionService):
         )
     
     def delete_session(self, app_name: str, session_id: str, user_id: str):
-        sessions_collection.delete_one({"session_id": session_id, "app_name": app_name, "user_id": user_id})
+        sessions_collection.delete_one({
+            "session_id": session_id,
+            "app_name": app_name,
+            "user_id": user_id
+        })
     
     def list_sessions(self, app_name: str, user_id: str):
         session_docs = sessions_collection.find({"app_name": app_name, "user_id": user_id})
-        return [Session(id=doc["session_id"], app_name=app_name, user_id=user_id, state=doc.get("state", {})) for doc in session_docs]
+        return [
+            Session(
+                id=doc["session_id"],
+                app_name=app_name,
+                user_id=user_id,
+                state=doc.get("state", {})
+            )
+            for doc in session_docs
+        ]
     
     def list_events(self, app_name: str, session_id: str, user_id: str):
         return []
+
 
 # Initialize ADK runner with MongoDB session service
 session_service = MongoSessionService()
@@ -74,24 +159,31 @@ APP_NAME = "legal_rag_app"
 # Mount static files for UI
 app.mount("/static", StaticFiles(directory="static_ui"), name="static")
 
+
 # Pydantic models
 class ChatRequest(BaseModel):
     message: str
     session_id: str = "default_session"
     chat_id: Optional[str] = None
 
+
 class Message(BaseModel):
     role: str
     content: str
     timestamp: str
 
+
 class Chat(BaseModel):
     name: str
     session_id: str
 
+
 @app.post("/chat")
 async def chat(request: ChatRequest):
     try:
+        # Apply rate limiting BEFORE processing
+        await rag_rate_limiter.acquire()
+        
         # Try to get existing session
         session = session_service.get_session(
             app_name=APP_NAME,
@@ -99,94 +191,128 @@ async def chat(request: ChatRequest):
             user_id=USER_ID
         )
         
-        # If session doesn't exist (returns None), create it
+        # If session doesn't exist, create it
         if session is None:
-            print(f"Session not found, creating new one with ID: {request.session_id}")
+            logger.info(f"Session not found, creating new one with ID: {request.session_id}")
             session = session_service.create_session(
                 app_name=APP_NAME,
                 user_id=USER_ID,
                 session_id=request.session_id,
                 state={}
             )
-            print(f"Session created: {session}")
+            logger.info(f"Session created: {session}")
         else:
-            print(f"Using existing session: {session.id}")
+            logger.info(f"Using existing session: {session.id}")
         
-        # Double-check session was created
         if session is None:
-            print("ERROR: create_session returned None")
+            logger.error("create_session returned None")
             raise HTTPException(status_code=500, detail="Failed to create session")
         
-        print(f"Session object: {session}")
-        print(f"Session ID: {session.id}")
+        logger.info(f"Session ID: {session.id}")
         
-        # Load conversation history from MongoDB and build context
+        # Load conversation history (LIMIT TO LAST 10 MESSAGES)
         history_text = ""
         if request.chat_id:
-            msgs = list(messages_collection.find({"chat_id": request.chat_id}).sort("timestamp", 1))
+            msgs = list(messages_collection.find(
+                {"chat_id": request.chat_id}
+            ).sort("timestamp", -1).limit(10))
+            
             if msgs:
-                history_text = "Previous conversation:\n"
+                msgs.reverse()  # Reverse to chronological order
+                history_text = "Previous conversation context:\n"
                 for msg in msgs:
                     role = "User" if msg["role"] == "user" else "Assistant"
-                    history_text += f"{role}: {msg['content']}\n"
+                    # Truncate long messages to reduce token usage
+                    content = msg['content'][:200] + "..." if len(msg['content']) > 200 else msg['content']
+                    history_text += f"{role}: {content}\n"
                 history_text += "\nCurrent question:\n"
-                print(f"Loaded {len(msgs)} messages from history")
+                logger.info(f"Loaded {len(msgs)} messages from history")
         
-        # Create message content with history context
+        # Create message content
         message_text = history_text + request.message if history_text else request.message
         content = types.Content(
             role='user',
             parts=[types.Part(text=message_text)]
         )
         
-        # Run agent and collect response
+        # Run agent with proper error handling
         final_response = ""
-        print(f"Starting agent run with session ID: {session.id}")
+        logger.info(f"Starting agent run with session ID: {session.id}")
         
-        async for event in runner.run_async(
-            session_id=session.id,
-            user_id=USER_ID,
-            new_message=content
-        ):
-            print(f"Event received: partial={event.partial}")
-            # Get the final non-partial response
-            if not event.partial and event.content and event.content.parts:
-                for part in event.content.parts:
-                    if part.text:
-                        final_response = part.text
-                        print(f"Got response: {final_response[:100]}...")
+        try:
+            async for event in runner.run_async(
+                session_id=session.id,
+                user_id=USER_ID,
+                new_message=content
+            ):
+                logger.debug(f"Event received: partial={event.partial}")
+                if not event.partial and event.content and event.content.parts:
+                    for part in event.content.parts:
+                        if part.text:
+                            final_response = part.text
+                            logger.info(f"Got response: {final_response[:100]}...")
+        
+        except asyncio.TimeoutError:
+            final_response = "The request took too long to process. Please try asking a more specific question."
+            logger.error("Agent run timed out")
+        
+        except Exception as e:
+            logger.error(f"Error during agent run: {str(e)}")
+            final_response = "I apologize, but I encountered an error processing your request. Please try again."
         
         if not final_response:
-            final_response = "I received your message but couldn't generate a response."
+            final_response = "I apologize, but I couldn't generate a response. Please try rephrasing your question."
         
-        # Save messages to MongoDB if chat_id provided
+        # Save messages to MongoDB
         if request.chat_id:
             timestamp = datetime.now(timezone.utc).isoformat()
-            result = messages_collection.insert_many([
-                {"chat_id": request.chat_id, "role": "user", "content": request.message, "timestamp": timestamp},
-                {"chat_id": request.chat_id, "role": "assistant", "content": final_response, "timestamp": timestamp}
-            ])
-            print(f"Messages saved to MongoDB for chat {request.chat_id}: {len(result.inserted_ids)} messages")
-            chats_collection.update_one(
-                {"_id": request.chat_id},
-                {"$set": {"last_activity": timestamp}}
-            )
-            print(f"Chat {request.chat_id} last_activity updated")
+            try:
+                result = messages_collection.insert_many([
+                    {
+                        "chat_id": request.chat_id,
+                        "role": "user",
+                        "content": request.message,
+                        "timestamp": timestamp
+                    },
+                    {
+                        "chat_id": request.chat_id,
+                        "role": "assistant",
+                        "content": final_response,
+                        "timestamp": timestamp
+                    }
+                ])
+                logger.info(f"Messages saved to MongoDB for chat {request.chat_id}: {len(result.inserted_ids)} messages")
+                
+                chats_collection.update_one(
+                    {"_id": request.chat_id},
+                    {"$set": {"last_activity": timestamp}}
+                )
+                logger.info(f"Chat {request.chat_id} last_activity updated")
+            except Exception as e:
+                logger.error(f"Error saving messages to MongoDB: {str(e)}")
         
         return {"response": final_response, "session_id": request.session_id}
     
     except HTTPException:
         raise
     except Exception as e:
-        print(f"Error in /chat: {str(e)}")
+        logger.error(f"Error in /chat: {str(e)}")
         import traceback
         traceback.print_exc()
         raise HTTPException(status_code=500, detail=f"Internal server error: {str(e)}")
+
+
+@app.get("/login", response_class=HTMLResponse)
+async def get_login_page():
+    with open("static_ui/login.html", "r", encoding="utf-8") as f:
+        return HTMLResponse(content=f.read())
+
 
 @app.get("/", response_class=HTMLResponse)
 async def get_chat_ui():
     with open("static_ui/index.html", "r", encoding="utf-8") as f:
         return HTMLResponse(content=f.read())
+
 
 @app.post("/chats")
 async def create_chat(chat: Chat):
@@ -198,8 +324,13 @@ async def create_chat(chat: Chat):
         "last_activity": datetime.now(timezone.utc).isoformat()
     }
     result = chats_collection.insert_one(chat_doc)
-    print(f"Chat created in MongoDB: {chat_doc['_id']}")
-    return {"chat_id": chat_doc["_id"], "name": chat_doc["name"], "session_id": chat_doc["session_id"]}
+    logger.info(f"Chat created in MongoDB: {chat_doc['_id']}")
+    return {
+        "chat_id": chat_doc["_id"],
+        "name": chat_doc["name"],
+        "session_id": chat_doc["session_id"]
+    }
+
 
 @app.get("/chats")
 async def get_chats():
@@ -207,6 +338,7 @@ async def get_chats():
     for chat in chats:
         chat["id"] = chat.pop("_id")
     return chats
+
 
 @app.get("/chats/{chat_id}/messages")
 async def get_chat_messages(chat_id: str):
@@ -216,26 +348,151 @@ async def get_chat_messages(chat_id: str):
         msg.pop("chat_id", None)
     return messages
 
+
 @app.delete("/chats/{chat_id}")
 async def delete_chat(chat_id: str):
     chats_collection.delete_one({"_id": chat_id})
     messages_collection.delete_many({"chat_id": chat_id})
     return {"status": "deleted"}
 
+
 @app.put("/chats/{chat_id}")
 async def update_chat(chat_id: str, name: str):
     chats_collection.update_one({"_id": chat_id}, {"$set": {"name": name}})
     return {"status": "updated"}
 
+
+@app.post("/auth/logout")
+async def auth_logout(token: str):
+    users_collection.update_one(
+        {"session_token": token},
+        {"$unset": {"session_token": ""}}
+    )
+    return {"status": "logged_out"}
+
+
+@app.get("/auth/login")
+async def auth_login():
+    if not GOOGLE_CLIENT_ID or not GOOGLE_CLIENT_SECRET:
+        raise HTTPException(status_code=500, detail="OAuth not configured")
+    
+    flow = Flow.from_client_config(
+        {
+            "web": {
+                "client_id": GOOGLE_CLIENT_ID,
+                "client_secret": GOOGLE_CLIENT_SECRET,
+                "auth_uri": "https://accounts.google.com/o/oauth2/auth",
+                "token_uri": "https://oauth2.googleapis.com/token",
+                "redirect_uris": [REDIRECT_URI]
+            }
+        },
+        scopes=[
+            "openid",
+            "https://www.googleapis.com/auth/userinfo.email",
+            "https://www.googleapis.com/auth/userinfo.profile"
+        ]
+    )
+    flow.redirect_uri = REDIRECT_URI
+    
+    authorization_url, state = flow.authorization_url(
+        access_type="offline",
+        include_granted_scopes="true"
+    )
+    
+    return {"auth_url": authorization_url}
+
+
+@app.get("/auth/callback")
+async def auth_callback(request: Request):
+    code = request.query_params.get("code")
+    
+    if not code:
+        raise HTTPException(status_code=400, detail="No authorization code")
+    
+    flow = Flow.from_client_config(
+        {
+            "web": {
+                "client_id": GOOGLE_CLIENT_ID,
+                "client_secret": GOOGLE_CLIENT_SECRET,
+                "auth_uri": "https://accounts.google.com/o/oauth2/auth",
+                "token_uri": "https://oauth2.googleapis.com/token",
+                "redirect_uris": [REDIRECT_URI]
+            }
+        },
+        scopes=[
+            "openid",
+            "https://www.googleapis.com/auth/userinfo.email",
+            "https://www.googleapis.com/auth/userinfo.profile"
+        ]
+    )
+    flow.redirect_uri = REDIRECT_URI
+    
+    flow.fetch_token(code=code)
+    credentials = flow.credentials
+    
+    # Get user info from Google
+    import requests as req
+    user_info_response = req.get(
+        "https://www.googleapis.com/oauth2/v2/userinfo",
+        headers={"Authorization": f"Bearer {credentials.token}"}
+    )
+    user_info = user_info_response.json()
+    
+    # Create or update user in database
+    user = users_collection.find_one({"email": user_info["email"]})
+    
+    if not user:
+        user_doc = {
+            "_id": f"user_{datetime.now(timezone.utc).timestamp()}",
+            "email": user_info["email"],
+            "name": user_info.get("name", user_info["email"].split('@')[0]),
+            "picture": user_info.get("picture"),
+            "created_at": datetime.now(timezone.utc).isoformat()
+        }
+        users_collection.insert_one(user_doc)
+        user = user_doc
+    
+    # Generate session token
+    session_token = secrets.token_urlsafe(32)
+    users_collection.update_one(
+        {"_id": user["_id"]},
+        {
+            "$set": {
+                "session_token": session_token,
+                "last_login": datetime.now(timezone.utc).isoformat()
+            }
+        }
+    )
+    
+    # Redirect to frontend with user info
+    return RedirectResponse(url=f"/?token={session_token}")
+
+
+@app.get("/auth/user")
+async def get_current_user(token: str):
+    user = users_collection.find_one({"session_token": token})
+    if not user:
+        raise HTTPException(status_code=401, detail="Invalid token")
+    
+    return {
+        "user_id": user["_id"],
+        "email": user["email"],
+        "name": user.get("name", user["email"].split('@')[0]),
+        "picture": user.get("picture")
+    }
+
+
 @app.get("/health")
 async def health():
-    return {"status": "healthy"}
+    return {"status": "healthy", "timestamp": datetime.now(timezone.utc).isoformat()}
+
 
 def open_browser():
     webbrowser.open("http://localhost:8000")
 
+
 if __name__ == "__main__":
     # Open browser in a separate thread to avoid blocking
     threading.Timer(1.5, open_browser).start()
-    print("Starting Legal RAG Assistant on http://localhost:8000")
+    logger.info("Starting Legal RAG Assistant on http://localhost:8000")
     uvicorn.run(app, host="0.0.0.0", port=8000)

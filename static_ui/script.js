@@ -6,6 +6,7 @@ let sidebarCollapsed = false;
 let chats = [];
 let activeChat = null;
 let searchQuery = '';
+let currentUser = null;
 
 // DOM elements
 const sidebar = document.getElementById('sidebar');
@@ -22,9 +23,82 @@ const mainContent = document.getElementById('mainContent');
 
 // Initialize
 function init() {
-    loadChatsFromStorage();
-    renderMessages();
+    checkAuth();
     setupEventListeners();
+}
+
+async function checkAuth() {
+    // Check if we're on the callback with a token parameter
+    const urlParams = new URLSearchParams(window.location.search);
+    const urlToken = urlParams.get('token');
+    
+    if (urlToken) {
+        // Store token and fetch user info
+        try {
+            const response = await fetch(`/auth/user?token=${urlToken}`);
+            if (!response.ok) throw new Error('Invalid token');
+            
+            currentUser = await response.json();
+            localStorage.setItem('token', urlToken);
+            localStorage.setItem('user', JSON.stringify(currentUser));
+            
+            // Clean URL
+            window.history.replaceState({}, document.title, '/');
+            
+            updateUserProfile();
+            loadChatsFromStorage();
+            renderMessages();
+            return;
+        } catch (error) {
+            console.error('Token validation failed:', error);
+            window.location.href = '/login';
+            return;
+        }
+    }
+    
+    // Check existing token
+    const token = localStorage.getItem('token');
+    
+    if (!token) {
+        window.location.href = '/login';
+        return;
+    }
+    
+    try {
+        const response = await fetch(`/auth/user?token=${token}`);
+        if (!response.ok) {
+            throw new Error('Invalid token');
+        }
+        currentUser = await response.json();
+        updateUserProfile();
+        loadChatsFromStorage();
+        renderMessages();
+    } catch (error) {
+        console.error('Auth check failed:', error);
+        localStorage.removeItem('token');
+        localStorage.removeItem('user');
+        window.location.href = '/login';
+    }
+}
+
+function updateUserProfile() {
+    if (!currentUser) return;
+    
+    document.getElementById('userName').textContent = currentUser.name;
+    document.getElementById('userEmail').textContent = currentUser.email;
+    
+    const avatar = document.getElementById('userAvatar');
+    if (currentUser.picture) {
+        avatar.src = currentUser.picture;
+    } else {
+        avatar.src = `https://ui-avatars.com/api/?name=${encodeURIComponent(currentUser.name)}&background=6b8e78&color=fff`;
+    }
+}
+
+function handleLogout() {
+    localStorage.removeItem('token');
+    localStorage.removeItem('user');
+    window.location.href = '/login';
 }
 
 // Event listeners
@@ -35,6 +109,7 @@ function setupEventListeners() {
     userInput.addEventListener('input', handleInputChange);
     userInput.addEventListener('keydown', handleKeyPress);
     sendButton.addEventListener('click', sendMessage);
+    document.getElementById('logoutBtn').addEventListener('click', handleLogout);
 }
 
 function toggleSidebar() {
