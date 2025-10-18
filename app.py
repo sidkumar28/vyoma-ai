@@ -315,16 +315,21 @@ async def get_chat_ui():
 
 
 @app.post("/chats")
-async def create_chat(chat: Chat):
+async def create_chat(chat: Chat, token: str):
+    user = users_collection.find_one({"session_token": token})
+    if not user:
+        raise HTTPException(status_code=401, detail="Unauthorized")
+    
     chat_doc = {
         "_id": f"chat_{datetime.now(timezone.utc).timestamp()}",
         "name": chat.name,
         "session_id": chat.session_id,
+        "user_id": user["_id"],
         "created_at": datetime.now(timezone.utc).isoformat(),
         "last_activity": datetime.now(timezone.utc).isoformat()
     }
     result = chats_collection.insert_one(chat_doc)
-    logger.info(f"Chat created in MongoDB: {chat_doc['_id']}")
+    logger.info(f"Chat created for user {user['_id']}: {chat_doc['_id']}")
     return {
         "chat_id": chat_doc["_id"],
         "name": chat_doc["name"],
@@ -333,8 +338,12 @@ async def create_chat(chat: Chat):
 
 
 @app.get("/chats")
-async def get_chats():
-    chats = list(chats_collection.find().sort("last_activity", -1))
+async def get_chats(token: str):
+    user = users_collection.find_one({"session_token": token})
+    if not user:
+        raise HTTPException(status_code=401, detail="Unauthorized")
+    
+    chats = list(chats_collection.find({"user_id": user["_id"]}).sort("last_activity", -1))
     for chat in chats:
         chat["id"] = chat.pop("_id")
     return chats

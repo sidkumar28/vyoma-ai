@@ -139,7 +139,8 @@ function handleSearch(e) {
 // Chat management
 async function createNewChat() {
     try {
-        const response = await fetch('/chats', {
+        const token = localStorage.getItem('token');
+        const response = await fetch(`/chats?token=${token}`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({
@@ -341,7 +342,8 @@ async function sendMessage() {
 
 async function loadChatsFromStorage() {
     try {
-        const response = await fetch('/chats');
+        const token = localStorage.getItem('token');
+        const response = await fetch(`/chats?token=${token}`);
         chats = await response.json();
         
         if (chats.length > 0) {
