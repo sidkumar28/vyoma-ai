@@ -88,7 +88,7 @@ class RateLimiter:
             self.requests.append(now)
 
 
-# Initialize rate limiter (8 RAG queries per minute)
+# Initialize rate limiter (10 RAG queries per minute)
 rag_rate_limiter = RateLimiter(max_requests=10, time_window=60)
 
 

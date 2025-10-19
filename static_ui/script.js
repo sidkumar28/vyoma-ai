@@ -312,9 +312,18 @@ function renderMessages() {
     }
     
     const messagesHTML = messages.filter(msg => msg.isUser || !hasUserMessages || msg.id !== 1).map(msg => `
-        <div class="message ${msg.isUser ? 'user-message' : 'bot-message'} ${msg.isError ? 'error-message' : ''}">
+        <div class="message ${msg.isUser ? 'user-message' : 'bot-message'} ${msg.isError ? 'error-message' : ''}" data-msg-id="${msg.id}">
             ${!msg.isUser ? `<div class="agent-label">${msg.agent || 'Vyoma AI'}</div>` : ''}
             <div class="message-content">${msg.content.replace(/\n/g, '<br>')}</div>
+            ${!msg.isUser ? `
+                <button class="copy-button" onclick="copyMessage(${msg.id})">
+                    <svg class="copy-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor">
+                        <rect x="9" y="9" width="13" height="13" rx="2" ry="2" stroke-width="2"/>
+                        <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1" stroke-width="2"/>
+                    </svg>
+                    <span>Copy</span>
+                </button>
+            ` : ''}
         </div>
     `).join('');
     
@@ -395,7 +404,23 @@ async function sendMessage() {
 
         messages.push(botMessage);
         updateChatName();
-        renderMessages();
+        
+        // Remove loading and render with copy button
+        const botHTML = `
+            <div class="message bot-message" data-msg-id="${botMessage.id}">
+                <div class="agent-label">Vyoma AI</div>
+                <div class="message-content">${botMessage.content.replace(/\n/g, '<br>')}</div>
+                <button class="copy-button" onclick="copyMessage(${botMessage.id})">
+                    <svg class="copy-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor">
+                        <rect x="9" y="9" width="13" height="13" rx="2" ry="2" stroke-width="2"/>
+                        <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1" stroke-width="2"/>
+                    </svg>
+                    <span>Copy</span>
+                </button>
+            </div>
+        `;
+        chatMessages.insertAdjacentHTML('beforeend', botHTML);
+        chatMessages.scrollTop = chatMessages.scrollHeight;
 
     } catch (error) {
         messages = messages.filter(m => m.id !== loadingMsg.id);
@@ -486,6 +511,35 @@ async function updateChatName() {
             }
         }
     }
+}
+
+// Copy message function
+function copyMessage(msgId) {
+    const msg = messages.find(m => m.id === msgId);
+    if (!msg) return;
+    
+    const textToCopy = msg.content.replace(/<br>/g, '\n');
+    
+    navigator.clipboard.writeText(textToCopy).then(() => {
+        const button = document.querySelector(`[data-msg-id="${msgId}"] .copy-button`);
+        if (button) {
+            const originalHTML = button.innerHTML;
+            button.classList.add('copied');
+            button.innerHTML = `
+                <svg class="copy-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor">
+                    <polyline points="20 6 9 17 4 12" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+                </svg>
+                <span>Copied!</span>
+            `;
+            
+            setTimeout(() => {
+                button.classList.remove('copied');
+                button.innerHTML = originalHTML;
+            }, 2000);
+        }
+    }).catch(err => {
+        console.error('Failed to copy:', err);
+    });
 }
 
 // Initialize app
