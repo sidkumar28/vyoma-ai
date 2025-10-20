@@ -224,12 +224,12 @@ async def chat(request: ChatRequest):
         
         logger.info(f"Session ID: {session.id}")
         
-        # Load conversation history (LIMIT TO LAST 10 MESSAGES)
+        # Load conversation history (LIMIT TO LAST 50 MESSAGES)
         history_text = ""
         if request.chat_id:
             msgs = list(messages_collection.find(
                 {"chat_id": request.chat_id}
-            ).sort("timestamp", -1).limit(10))
+            ).sort("timestamp", -1).limit(50))
             
             if msgs:
                 msgs.reverse()  # Reverse to chronological order
