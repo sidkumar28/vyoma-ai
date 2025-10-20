@@ -25,3 +25,4 @@ DEFAULT_DISTANCE_THRESHOLD = 0.5
 DEFAULT_EMBEDDING_MODEL = "publishers/google/models/text-embedding-002"
 DEFAULT_EMBEDDING_REQUESTS_PER_MIN = 1000
 DEFAULT_CORPUS_NAME = os.environ.get("DEFAULT_CORPUS_NAME", "test")
+DEFAULT_RANKER_MODEL = "semantic-ranker-default@latest"

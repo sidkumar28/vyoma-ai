@@ -12,7 +12,8 @@ from vertexai import rag
 from rag_agent.config import (
     DEFAULT_TOP_K,
     DEFAULT_DISTANCE_THRESHOLD,
-    DEFAULT_CORPUS_NAME
+    DEFAULT_CORPUS_NAME,
+    DEFAULT_RANKER_MODEL
 )
 
 from rag_agent.tools.utils import check_corpus_exists, get_corpus_resource_name
@@ -65,10 +66,13 @@ def rag_query(
         # Get the corpus resource name
         corpus_resource_name = get_corpus_resource_name(corpus_name)
 
-        # Configure retrieval parameters (reduced for better performance)
+        # Configure retrieval parameters with reranking
         rag_retrieval_config = rag.RagRetrievalConfig(
-            top_k=min(DEFAULT_TOP_K, 5),  # Cap at 5 for better performance
+            top_k=min(DEFAULT_TOP_K, 5),
             filter=rag.Filter(vector_distance_threshold=DEFAULT_DISTANCE_THRESHOLD),
+            ranking=rag.Ranking(
+                rank_service=rag.RankService(model_name=DEFAULT_RANKER_MODEL)
+            ),
         )
 
         # Perform the query with retry logic
