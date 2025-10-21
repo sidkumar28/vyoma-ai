@@ -37,11 +37,13 @@ chats_collection = db["chats"]
 messages_collection = db["messages"]
 sessions_collection = db["sessions"]
 users_collection = db["users"]
+shared_chats_collection = db["shared_chats"]
 
 # OAuth configuration
 GOOGLE_CLIENT_ID = os.getenv("GOOGLE_CLIENT_ID")
 GOOGLE_CLIENT_SECRET = os.getenv("GOOGLE_CLIENT_SECRET")
-REDIRECT_URI = "http://localhost:8000/auth/callback"
+BASE_URL = os.getenv("BASE_URL", "http://localhost:8000")
+REDIRECT_URI = f"{BASE_URL}/auth/callback"
 
 # Excluded emails from trial restrictions
 EXCLUDED_EMAILS = ["harshadpotdar02@gmail.com", "hpotdar51@gmail.com"]
@@ -516,6 +518,67 @@ async def get_current_user(token: str):
         "trial_days_remaining": days_remaining if user["email"] not in EXCLUDED_EMAILS else None,
         "is_trial_active": is_trial_active
     }
+
+
+@app.post("/chats/{chat_id}/share")
+async def share_chat(chat_id: str, token: str):
+    user = users_collection.find_one({"session_token": token})
+    if not user:
+        raise HTTPException(status_code=401, detail="Unauthorized")
+    
+    chat = chats_collection.find_one({"_id": chat_id, "user_id": user["_id"]})
+    if not chat:
+        raise HTTPException(status_code=404, detail="Chat not found")
+    
+    share_id = secrets.token_urlsafe(16)
+    shared_chat_doc = {
+        "_id": share_id,
+        "chat_id": chat_id,
+        "user_id": user["_id"],
+        "created_at": datetime.now(timezone.utc).isoformat()
+    }
+    shared_chats_collection.insert_one(shared_chat_doc)
+    
+    share_url = f"{BASE_URL}/shared/{share_id}"
+    return {"share_url": share_url, "share_id": share_id}
+
+
+@app.get("/shared/{share_id}")
+async def get_shared_chat(share_id: str):
+    shared_chat = shared_chats_collection.find_one({"_id": share_id})
+    if not shared_chat:
+        raise HTTPException(status_code=404, detail="Shared chat not found")
+    
+    chat = chats_collection.find_one({"_id": shared_chat["chat_id"]})
+    if not chat:
+        raise HTTPException(status_code=404, detail="Chat not found")
+    
+    messages = list(messages_collection.find({"chat_id": shared_chat["chat_id"]}).sort("timestamp", 1))
+    for msg in messages:
+        msg.pop("_id", None)
+        msg.pop("chat_id", None)
+    
+    with open("static_ui/shared_chat.html", "r", encoding="utf-8") as f:
+        html = f.read()
+        return HTMLResponse(content=html)
+
+
+@app.get("/api/shared/{share_id}/messages")
+async def get_shared_chat_messages(share_id: str):
+    shared_chat = shared_chats_collection.find_one({"_id": share_id})
+    if not shared_chat:
+        raise HTTPException(status_code=404, detail="Shared chat not found")
+    
+    chat = chats_collection.find_one({"_id": shared_chat["chat_id"]})
+    if not chat:
+        raise HTTPException(status_code=404, detail="Chat not found")
+    
+    messages = list(messages_collection.find({"chat_id": shared_chat["chat_id"]}).sort("timestamp", 1))
+    for msg in messages:
+        msg.pop("_id", None)
+        msg.pop("chat_id", None)
+    
+    return {"chat_name": chat["name"], "messages": messages}
 
 
 @app.get("/health")

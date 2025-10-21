@@ -99,6 +99,15 @@ Removes corpora that are no longer needed:
 - Requires confirmation to prevent accidental deletion
 - Permanently removes the corpus and all associated files
 
+## Features
+
+- **Multi-turn Conversations**: Maintain context across multiple questions
+- **Chat History**: All conversations are saved and can be accessed later
+- **Search Chats**: Quickly find past conversations using the search bar
+- **Share Conversations**: Generate shareable links for any conversation
+- **User Authentication**: Secure Google OAuth login
+- **Trial Period**: 14-day free trial for new users
+
 ## Troubleshooting
 
 If you encounter issues:
@@ -124,6 +133,29 @@ If you encounter issues:
 - [Google Agent Development Kit (ADK) Documentation](https://github.com/google/agents-framework)
 - [Google Cloud Authentication Guide](https://cloud.google.com/docs/authentication)
 
+## Configuration
+
+Create a `.env` file in the `rag_agent` directory with the following variables:
+
+```bash
+# Google Cloud Configuration
+GOOGLE_CLOUD_PROJECT="your-project-id"
+GOOGLE_CLOUD_LOCATION="us-central1"
+GOOGLE_GENAI_USE_VERTEXAI="True"
+
+# OAuth Configuration
+GOOGLE_CLIENT_ID="your-google-client-id"
+GOOGLE_CLIENT_SECRET="your-google-client-secret"
+
+# MongoDB Configuration
+MONGO_URI="mongodb://localhost:27017/"
+
+# Base URL Configuration
+# Development: http://localhost:8000
+# Production: https://yourdomain.com
+BASE_URL="http://localhost:8000"
+```
+
 ## Running the Agent
 
 To run the agent, use the following command:
@@ -133,4 +165,26 @@ python app.py
 ```
 
 This will start a FastAPI server on port 8000. You can access the agent interface at `http://localhost:8000`.
+
+## Chat Sharing Feature
+
+You can now share your conversations with others:
+
+1. **Generate Share Link**: Click the share button (🔗) in the sidebar next to "New Chat"
+2. **Copy Link**: A modal will appear with a unique shareable link
+3. **Share**: Send the link to anyone - they can view the conversation without logging in
+4. **View Shared Chat**: Recipients can click the link to see the full conversation in a read-only format
+
+Note: Shared links do not expire and anyone with the link can view the conversation.
+
+### Production Configuration
+
+When deploying to production, set the `BASE_URL` environment variable to your production domain:
+
+```bash
+# In your .env file or environment variables
+BASE_URL="https://yourdomain.com"
+```
+
+This ensures share links use your production URL instead of localhost.
 

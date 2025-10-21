@@ -1,0 +1,239 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Shared Chat - Vyoma AI</title>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Oxygen, Ubuntu, Cantarell, sans-serif;
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            min-height: 100vh;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            padding: 20px;
+        }
+
+        .container {
+            background: white;
+            border-radius: 16px;
+            box-shadow: 0 20px 60px rgba(0, 0, 0, 0.3);
+            max-width: 900px;
+            width: 100%;
+            max-height: 90vh;
+            display: flex;
+            flex-direction: column;
+            overflow: hidden;
+        }
+
+        .header {
+            background: linear-gradient(135deg, #6b8e78 0%, #5a7a68 100%);
+            color: white;
+            padding: 24px;
+            text-align: center;
+        }
+
+        .header h1 {
+            font-size: 24px;
+            margin-bottom: 8px;
+        }
+
+        .header p {
+            font-size: 14px;
+            opacity: 0.9;
+        }
+
+        .messages-container {
+            flex: 1;
+            overflow-y: auto;
+            padding: 24px;
+            background: #f8f9fa;
+        }
+
+        .message {
+            margin-bottom: 20px;
+            animation: fadeIn 0.3s ease-out;
+        }
+
+        @keyframes fadeIn {
+            from {
+                opacity: 0;
+                transform: translateY(10px);
+            }
+            to {
+                opacity: 1;
+                transform: translateY(0);
+            }
+        }
+
+        .user-message {
+            display: flex;
+            justify-content: flex-end;
+        }
+
+        .user-message .message-content {
+            background: #6b8e78;
+            color: white;
+            padding: 12px 16px;
+            border-radius: 18px 18px 4px 18px;
+            max-width: 70%;
+            word-wrap: break-word;
+        }
+
+        .bot-message {
+            display: flex;
+            flex-direction: column;
+            align-items: flex-start;
+        }
+
+        .agent-label {
+            font-size: 12px;
+            color: #666;
+            margin-bottom: 4px;
+            font-weight: 600;
+        }
+
+        .bot-message .message-content {
+            background: white;
+            color: #333;
+            padding: 12px 16px;
+            border-radius: 18px 18px 18px 4px;
+            max-width: 70%;
+            word-wrap: break-word;
+            box-shadow: 0 2px 8px rgba(0, 0, 0, 0.1);
+        }
+
+        .footer {
+            background: white;
+            padding: 20px 24px;
+            border-top: 1px solid #e0e0e0;
+            text-align: center;
+        }
+
+        .footer p {
+            color: #666;
+            font-size: 14px;
+            margin-bottom: 12px;
+        }
+
+        .footer a {
+            display: inline-block;
+            background: #6b8e78;
+            color: white;
+            padding: 10px 24px;
+            border-radius: 8px;
+            text-decoration: none;
+            font-weight: 600;
+            transition: background 0.3s;
+        }
+
+        .footer a:hover {
+            background: #5a7a68;
+        }
+
+        .loading {
+            text-align: center;
+            padding: 40px;
+            color: #666;
+        }
+
+        .loading-spinner {
+            border: 3px solid #f3f3f3;
+            border-top: 3px solid #6b8e78;
+            border-radius: 50%;
+            width: 40px;
+            height: 40px;
+            animation: spin 1s linear infinite;
+            margin: 0 auto 16px;
+        }
+
+        @keyframes spin {
+            0% { transform: rotate(0deg); }
+            100% { transform: rotate(360deg); }
+        }
+
+        .error {
+            text-align: center;
+            padding: 40px;
+            color: #e74c3c;
+        }
+
+        .error h2 {
+            margin-bottom: 12px;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <div class="header">
+            <h1 id="chatName">Shared Chat</h1>
+            <p>Vyoma Legal Research AI Assistant</p>
+        </div>
+        
+        <div class="messages-container" id="messagesContainer">
+            <div class="loading">
+                <div class="loading-spinner"></div>
+                <p>Loading conversation...</p>
+            </div>
+        </div>
+        
+        <div class="footer">
+            <p>This is a shared conversation from Vyoma AI</p>
+            <a href="/">Try Vyoma AI</a>
+        </div>
+    </div>
+
+    <script>
+        async function loadSharedChat() {
+            const shareId = window.location.pathname.split('/').pop();
+            
+            try {
+                const response = await fetch(`/api/shared/${shareId}/messages`);
+                
+                if (!response.ok) {
+                    throw new Error('Chat not found');
+                }
+                
+                const data = await response.json();
+                document.getElementById('chatName').textContent = data.chat_name;
+                
+                const container = document.getElementById('messagesContainer');
+                container.innerHTML = data.messages.map(msg => {
+                    if (msg.role === 'user') {
+                        return `
+                            <div class="message user-message">
+                                <div class="message-content">${msg.content.replace(/\n/g, '<br>')}</div>
+                            </div>
+                        `;
+                    } else {
+                        return `
+                            <div class="message bot-message">
+                                <div class="agent-label">Vyoma AI</div>
+                                <div class="message-content">${msg.content.replace(/\n/g, '<br>')}</div>
+                            </div>
+                        `;
+                    }
+                }).join('');
+                
+                container.scrollTop = container.scrollHeight;
+            } catch (error) {
+                document.getElementById('messagesContainer').innerHTML = `
+                    <div class="error">
+                        <h2>Chat Not Found</h2>
+                        <p>This shared chat link is invalid or has been removed.</p>
+                    </div>
+                `;
+            }
+        }
+
+        loadSharedChat();
+    </script>
+</body>
+</html>

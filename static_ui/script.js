@@ -171,6 +171,7 @@ function setupEventListeners() {
     userInput.addEventListener('keydown', handleKeyPress);
     sendButton.addEventListener('click', sendMessage);
     document.getElementById('logoutBtn').addEventListener('click', handleLogout);
+    document.getElementById('shareChatBtn').addEventListener('click', shareChat);
 }
 
 function toggleSidebar() {
@@ -539,6 +540,70 @@ function copyMessage(msgId) {
         }
     }).catch(err => {
         console.error('Failed to copy:', err);
+    });
+}
+
+async function shareChat() {
+    if (!activeChat) {
+        alert('No active chat to share');
+        return;
+    }
+    
+    const token = localStorage.getItem('token');
+    try {
+        const response = await fetch(`/chats/${activeChat}/share?token=${token}`, {
+            method: 'POST'
+        });
+        
+        if (!response.ok) throw new Error('Failed to generate share link');
+        
+        const data = await response.json();
+        showShareModal(data.share_url);
+    } catch (error) {
+        console.error('Error sharing chat:', error);
+        alert('Failed to generate share link');
+    }
+}
+
+function showShareModal(shareUrl) {
+    const modal = document.createElement('div');
+    modal.className = 'share-modal';
+    modal.innerHTML = `
+        <div class="share-modal-content">
+            <div class="share-modal-header">
+                <h2>Share Chat</h2>
+                <button class="close-modal-btn" onclick="this.closest('.share-modal').remove()">&times;</button>
+            </div>
+            <div class="share-link-container">
+                <input type="text" class="share-link-input" value="${shareUrl}" readonly>
+                <button class="copy-link-btn" onclick="copyShareLink(this, '${shareUrl}')">
+                    Copy
+                </button>
+            </div>
+            <p class="share-info">
+                Anyone with this link can view this conversation. The link does not expire.
+            </p>
+        </div>
+    `;
+    
+    modal.addEventListener('click', (e) => {
+        if (e.target === modal) modal.remove();
+    });
+    
+    document.body.appendChild(modal);
+}
+
+function copyShareLink(button, url) {
+    navigator.clipboard.writeText(url).then(() => {
+        button.textContent = 'Copied!';
+        button.classList.add('copied');
+        setTimeout(() => {
+            button.textContent = 'Copy';
+            button.classList.remove('copied');
+        }, 2000);
+    }).catch(err => {
+        console.error('Failed to copy:', err);
+        alert('Failed to copy link');
     });
 }
 
