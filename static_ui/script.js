@@ -51,55 +51,21 @@ function init() {
 }
 
 async function checkAuth() {
-    // Check if we're on the callback with a token parameter
-    const urlParams = new URLSearchParams(window.location.search);
-    const urlToken = urlParams.get('token');
-    
-    if (urlToken) {
-        // Store token and fetch user info
-        try {
-            const response = await fetch(`/auth/user?token=${urlToken}`);
-            if (!response.ok) throw new Error('Invalid token');
-            
-            currentUser = await response.json();
-            localStorage.setItem('token', urlToken);
-            localStorage.setItem('user', JSON.stringify(currentUser));
-            
-            // Clean URL
-            window.history.replaceState({}, document.title, '/');
-            
-            updateUserProfile();
-            loadChatsFromStorage();
-            renderMessages();
-            return;
-        } catch (error) {
-            console.error('Token validation failed:', error);
-            window.location.href = '/login';
-            return;
-        }
-    }
-    
-    // Check existing token
-    const token = localStorage.getItem('token');
-    
-    if (!token) {
-        window.location.href = '/login';
-        return;
-    }
-    
     try {
-        const response = await fetch(`/auth/user?token=${token}`);
+        const response = await fetch('/auth/user', {
+            credentials: 'include'
+        });
+        
         if (!response.ok) {
-            throw new Error('Invalid token');
+            throw new Error('Not authenticated');
         }
+        
         currentUser = await response.json();
         updateUserProfile();
         loadChatsFromStorage();
         renderMessages();
     } catch (error) {
         console.error('Auth check failed:', error);
-        localStorage.removeItem('token');
-        localStorage.removeItem('user');
         window.location.href = '/login';
     }
 }
@@ -156,9 +122,15 @@ function showTrialExpiredModal() {
     document.body.appendChild(modal);
 }
 
-function handleLogout() {
-    localStorage.removeItem('token');
-    localStorage.removeItem('user');
+async function handleLogout() {
+    try {
+        await fetch('/auth/logout', {
+            method: 'POST',
+            credentials: 'include'
+        });
+    } catch (error) {
+        console.error('Logout error:', error);
+    }
     window.location.href = '/login';
 }
 
@@ -201,10 +173,10 @@ function handleSearch(e) {
 // Chat management
 async function createNewChat() {
     try {
-        const token = localStorage.getItem('token');
-        const response = await fetch(`/chats?token=${token}`, {
+        const response = await fetch('/chats', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
+            credentials: 'include',
             body: JSON.stringify({
                 name: 'New Chat',
                 session_id: `session_${Date.now()}`
@@ -261,7 +233,10 @@ async function deleteChat(chatId) {
     if (chats.length <= 1) return;
     
     try {
-        await fetch(`/chats/${chatId}`, { method: 'DELETE' });
+        await fetch(`/chats/${chatId}`, {
+            method: 'DELETE',
+            credentials: 'include'
+        });
         chats = chats.filter(chat => chat.id !== chatId);
         
         if (activeChat === chatId) {
@@ -379,6 +354,7 @@ async function sendMessage() {
         const response = await fetch('/chat', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
+            credentials: 'include',
             body: JSON.stringify({ 
                 message: userMessage.content,
                 session_id: sessionId,
@@ -447,8 +423,9 @@ async function sendMessage() {
 
 async function loadChatsFromStorage() {
     try {
-        const token = localStorage.getItem('token');
-        const response = await fetch(`/chats?token=${token}`);
+        const response = await fetch('/chats', {
+            credentials: 'include'
+        });
         
         if (response.status === 403) {
             const data = await response.json();
@@ -477,7 +454,9 @@ async function loadChatsFromStorage() {
 
 async function loadChatMessages(chatId) {
     try {
-        const response = await fetch(`/chats/${chatId}/messages`);
+        const response = await fetch(`/chats/${chatId}/messages`, {
+            credentials: 'include'
+        });
         const msgs = await response.json();
         messages = msgs.map((m, i) => ({
             id: i + 1,
@@ -504,7 +483,10 @@ async function updateChatName() {
                 chatName = chatName.substring(0, 30) + '...';
             }
             try {
-                await fetch(`/chats/${activeChat}?name=${encodeURIComponent(chatName)}`, { method: 'PUT' });
+                await fetch(`/chats/${activeChat}?name=${encodeURIComponent(chatName)}`, {
+                    method: 'PUT',
+                    credentials: 'include'
+                });
                 currentChat.name = chatName;
                 renderChatList();
             } catch (error) {
@@ -549,10 +531,10 @@ async function shareChat() {
         return;
     }
     
-    const token = localStorage.getItem('token');
     try {
-        const response = await fetch(`/chats/${activeChat}/share?token=${token}`, {
-            method: 'POST'
+        const response = await fetch(`/chats/${activeChat}/share`, {
+            method: 'POST',
+            credentials: 'include'
         });
         
         if (!response.ok) throw new Error('Failed to generate share link');

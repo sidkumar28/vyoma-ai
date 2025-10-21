@@ -7,7 +7,7 @@ import asyncio
 import logging
 from datetime import datetime, timezone, timedelta
 from collections import deque
-from fastapi import FastAPI, HTTPException, Request
+from fastapi import FastAPI, HTTPException, Request, Cookie, Depends, Response
 from fastapi.staticfiles import StaticFiles
 from fastapi.responses import HTMLResponse, RedirectResponse
 from pydantic import BaseModel
@@ -28,6 +28,32 @@ logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
 
 app = FastAPI()
+
+# Environment configuration
+ENV = os.getenv("ENV", "development")
+IS_PRODUCTION = ENV == "production"
+
+# HTTPS Enforcement Middleware
+@app.middleware("http")
+async def force_https(request: Request, call_next):
+    if IS_PRODUCTION:
+        if request.url.scheme == "http":
+            forwarded_proto = request.headers.get("x-forwarded-proto")
+            if forwarded_proto != "https":
+                url = str(request.url).replace("http://", "https://", 1)
+                return RedirectResponse(url, status_code=301)
+    return await call_next(request)
+
+# Security Headers Middleware
+@app.middleware("http")
+async def add_security_headers(request: Request, call_next):
+    response = await call_next(request)
+    response.headers["X-Content-Type-Options"] = "nosniff"
+    response.headers["X-Frame-Options"] = "DENY"
+    response.headers["X-XSS-Protection"] = "1; mode=block"
+    if IS_PRODUCTION:
+        response.headers["Strict-Transport-Security"] = "max-age=31536000; includeSubDomains"
+    return response
 
 # MongoDB connection
 MONGO_URI = os.getenv("MONGO_URI", "mongodb://localhost:27017/")
@@ -52,6 +78,15 @@ TRIAL_DAYS = 14
 if not GOOGLE_CLIENT_ID or not GOOGLE_CLIENT_SECRET:
     logger.warning("Google OAuth credentials not found in .env file")
     logger.warning("Please add GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET to rag_agent/.env")
+
+# Authentication dependency
+async def get_current_user(session_token: Optional[str] = Cookie(None)):
+    if not session_token:
+        raise HTTPException(status_code=401, detail="Unauthorized")
+    user = users_collection.find_one({"session_token": session_token})
+    if not user:
+        raise HTTPException(status_code=401, detail="Unauthorized")
+    return user
 
 
 # Rate limiter class
@@ -159,7 +194,6 @@ runner = Runner(
     session_service=session_service
 )
 
-USER_ID = "default_user"
 APP_NAME = "legal_rag_app"
 
 # Mount static files for UI
@@ -195,16 +229,19 @@ def check_trial_status(user):
 
 
 @app.post("/chat")
-async def chat(request: ChatRequest):
+async def chat(request: ChatRequest, user: dict = Depends(get_current_user)):
     try:
         # Apply rate limiting BEFORE processing
         await rag_rate_limiter.acquire()
+        
+        if not check_trial_status(user):
+            raise HTTPException(status_code=403, detail="trial_expired")
         
         # Try to get existing session
         session = session_service.get_session(
             app_name=APP_NAME,
             session_id=request.session_id,
-            user_id=USER_ID
+            user_id=user["_id"]
         )
         
         # If session doesn't exist, create it
@@ -212,7 +249,7 @@ async def chat(request: ChatRequest):
             logger.info(f"Session not found, creating new one with ID: {request.session_id}")
             session = session_service.create_session(
                 app_name=APP_NAME,
-                user_id=USER_ID,
+                user_id=user["_id"],
                 session_id=request.session_id,
                 state={}
             )
@@ -258,7 +295,7 @@ async def chat(request: ChatRequest):
         try:
             async for event in runner.run_async(
                 session_id=session.id,
-                user_id=USER_ID,
+                user_id=user["_id"],
                 new_message=content
             ):
                 logger.debug(f"Event received: partial={event.partial}")
@@ -331,11 +368,7 @@ async def get_chat_ui():
 
 
 @app.post("/chats")
-async def create_chat(chat: Chat, token: str):
-    user = users_collection.find_one({"session_token": token})
-    if not user:
-        raise HTTPException(status_code=401, detail="Unauthorized")
-    
+async def create_chat(chat: Chat, user: dict = Depends(get_current_user)):
     if not check_trial_status(user):
         raise HTTPException(status_code=403, detail="trial_expired")
     
@@ -357,11 +390,7 @@ async def create_chat(chat: Chat, token: str):
 
 
 @app.get("/chats")
-async def get_chats(token: str):
-    user = users_collection.find_one({"session_token": token})
-    if not user:
-        raise HTTPException(status_code=401, detail="Unauthorized")
-    
+async def get_chats(user: dict = Depends(get_current_user)):
     if not check_trial_status(user):
         raise HTTPException(status_code=403, detail="trial_expired")
     
@@ -372,7 +401,12 @@ async def get_chats(token: str):
 
 
 @app.get("/chats/{chat_id}/messages")
-async def get_chat_messages(chat_id: str):
+async def get_chat_messages(chat_id: str, user: dict = Depends(get_current_user)):
+    # Verify chat ownership
+    chat = chats_collection.find_one({"_id": chat_id, "user_id": user["_id"]})
+    if not chat:
+        raise HTTPException(status_code=404, detail="Chat not found")
+    
     messages = list(messages_collection.find({"chat_id": chat_id}).sort("timestamp", 1))
     for msg in messages:
         msg.pop("_id", None)
@@ -381,23 +415,39 @@ async def get_chat_messages(chat_id: str):
 
 
 @app.delete("/chats/{chat_id}")
-async def delete_chat(chat_id: str):
-    chats_collection.delete_one({"_id": chat_id})
+async def delete_chat(chat_id: str, user: dict = Depends(get_current_user)):
+    # Verify ownership before deletion
+    result = chats_collection.delete_one({"_id": chat_id, "user_id": user["_id"]})
+    if result.deleted_count == 0:
+        raise HTTPException(status_code=404, detail="Chat not found")
+    
     messages_collection.delete_many({"chat_id": chat_id})
     return {"status": "deleted"}
 
 
 @app.put("/chats/{chat_id}")
-async def update_chat(chat_id: str, name: str):
-    chats_collection.update_one({"_id": chat_id}, {"$set": {"name": name}})
+async def update_chat(chat_id: str, name: str, user: dict = Depends(get_current_user)):
+    # Verify ownership before update
+    result = chats_collection.update_one(
+        {"_id": chat_id, "user_id": user["_id"]},
+        {"$set": {"name": name}}
+    )
+    if result.matched_count == 0:
+        raise HTTPException(status_code=404, detail="Chat not found")
     return {"status": "updated"}
 
 
 @app.post("/auth/logout")
-async def auth_logout(token: str):
+async def auth_logout(response: Response, user: dict = Depends(get_current_user)):
     users_collection.update_one(
-        {"session_token": token},
+        {"_id": user["_id"]},
         {"$unset": {"session_token": ""}}
+    )
+    response.delete_cookie(
+        key="session_token",
+        httponly=True,
+        secure=IS_PRODUCTION,
+        samesite="strict"
     )
     return {"status": "logged_out"}
 
@@ -496,14 +546,20 @@ async def auth_callback(request: Request):
     )
     
     # Redirect to frontend with user info
-    return RedirectResponse(url=f"/?token={session_token}")
+    redirect_response = RedirectResponse(url="/")
+    redirect_response.set_cookie(
+        key="session_token",
+        value=session_token,
+        httponly=True,
+        secure=IS_PRODUCTION,
+        samesite="strict",
+        max_age=86400  # 24 hours
+    )
+    return redirect_response
 
 
 @app.get("/auth/user")
-async def get_current_user(token: str):
-    user = users_collection.find_one({"session_token": token})
-    if not user:
-        raise HTTPException(status_code=401, detail="Invalid token")
+async def get_user_info(user: dict = Depends(get_current_user)):
     
     created_at = datetime.fromisoformat(user["created_at"])
     days_since_registration = (datetime.now(timezone.utc) - created_at).days
@@ -521,11 +577,8 @@ async def get_current_user(token: str):
 
 
 @app.post("/chats/{chat_id}/share")
-async def share_chat(chat_id: str, token: str):
-    user = users_collection.find_one({"session_token": token})
-    if not user:
-        raise HTTPException(status_code=401, detail="Unauthorized")
-    
+async def share_chat(chat_id: str, user: dict = Depends(get_current_user)):
+    # Verify ownership
     chat = chats_collection.find_one({"_id": chat_id, "user_id": user["_id"]})
     if not chat:
         raise HTTPException(status_code=404, detail="Chat not found")
