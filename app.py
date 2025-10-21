@@ -10,6 +10,7 @@ from collections import deque
 from fastapi import FastAPI, HTTPException, Request, Cookie, Depends, Response
 from fastapi.staticfiles import StaticFiles
 from fastapi.responses import HTMLResponse, RedirectResponse
+from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
 from typing import List, Optional
 from pymongo import MongoClient
@@ -32,6 +33,17 @@ app = FastAPI()
 # Environment configuration
 ENV = os.getenv("ENV", "development")
 IS_PRODUCTION = ENV == "production"
+
+# CORS Protection
+allowed_origins = os.getenv("ALLOWED_ORIGINS", "http://localhost:8000").split(",")
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=allowed_origins if IS_PRODUCTION else ["*"],
+    allow_credentials=True,
+    allow_methods=["GET", "POST", "PUT", "DELETE"],
+    allow_headers=["*"],
+    max_age=3600,
+)
 
 # HTTPS Enforcement Middleware
 @app.middleware("http")
