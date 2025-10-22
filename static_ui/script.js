@@ -24,6 +24,7 @@ let chats = [];
 let activeChat = null;
 let searchQuery = '';
 let currentUser = null;
+let csrfToken = null;
 
 function getRandomQuote() {
     const quote = welcomeQuotes[Math.floor(Math.random() * welcomeQuotes.length)];
@@ -61,6 +62,7 @@ async function checkAuth() {
         }
         
         currentUser = await response.json();
+        csrfToken = currentUser.csrf_token;
         updateUserProfile();
         loadChatsFromStorage();
         renderMessages();
@@ -175,7 +177,10 @@ async function createNewChat() {
     try {
         const response = await fetch('/chats', {
             method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
+            headers: { 
+                'Content-Type': 'application/json',
+                'X-CSRF-Token': csrfToken
+            },
             credentials: 'include',
             body: JSON.stringify({
                 name: 'New Chat',
@@ -235,6 +240,7 @@ async function deleteChat(chatId) {
     try {
         await fetch(`/chats/${chatId}`, {
             method: 'DELETE',
+            headers: { 'X-CSRF-Token': csrfToken },
             credentials: 'include'
         });
         chats = chats.filter(chat => chat.id !== chatId);
@@ -353,7 +359,10 @@ async function sendMessage() {
     try {
         const response = await fetch('/chat', {
             method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
+            headers: { 
+                'Content-Type': 'application/json',
+                'X-CSRF-Token': csrfToken
+            },
             credentials: 'include',
             body: JSON.stringify({ 
                 message: userMessage.content,
@@ -511,6 +520,7 @@ async function updateChatName() {
             try {
                 await fetch(`/chats/${activeChat}?name=${encodeURIComponent(chatName)}`, {
                     method: 'PUT',
+                    headers: { 'X-CSRF-Token': csrfToken },
                     credentials: 'include'
                 });
                 currentChat.name = chatName;
@@ -560,6 +570,7 @@ async function shareChat() {
     try {
         const response = await fetch(`/chats/${activeChat}/share`, {
             method: 'POST',
+            headers: { 'X-CSRF-Token': csrfToken },
             credentials: 'include'
         });
         

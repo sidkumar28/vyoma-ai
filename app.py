@@ -6,9 +6,11 @@ import secrets
 import asyncio
 import logging
 import re
+import hmac
+import hashlib
 from datetime import datetime, timezone, timedelta
 from collections import deque
-from fastapi import FastAPI, HTTPException, Request, Cookie, Depends, Response
+from fastapi import FastAPI, HTTPException, Request, Cookie, Depends, Response, Header
 from fastapi.staticfiles import StaticFiles
 from fastapi.responses import HTMLResponse, RedirectResponse, JSONResponse
 from fastapi.middleware.cors import CORSMiddleware
@@ -104,6 +106,10 @@ TRIAL_DAYS = 14
 SESSION_EXPIRY_HOURS = 24
 SESSION_REFRESH_THRESHOLD_HOURS = 6
 
+# CSRF configuration
+CSRF_SECRET = os.getenv("CSRF_SECRET", secrets.token_urlsafe(32))
+CSRF_TOKEN_EXPIRY_HOURS = 24
+
 if not GOOGLE_CLIENT_ID or not GOOGLE_CLIENT_SECRET:
     logger.warning("Google OAuth credentials not found in .env file")
     logger.warning("Please add GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET to rag_agent/.env")
@@ -176,6 +182,37 @@ async def refresh_session_if_needed(user: dict):
     )
     
     return None
+
+
+def generate_csrf_token(session_token: str) -> str:
+    """Generate CSRF token"""
+    timestamp = str(int(datetime.now(timezone.utc).timestamp()))
+    message = f"{session_token}:{timestamp}"
+    signature = hmac.new(CSRF_SECRET.encode(), message.encode(), hashlib.sha256).hexdigest()
+    return f"{timestamp}.{signature}"
+
+
+def verify_csrf_token(csrf_token: str, session_token: str) -> bool:
+    """Verify CSRF token"""
+    try:
+        timestamp_str, signature = csrf_token.split(".")
+        timestamp = int(timestamp_str)
+        if (datetime.now(timezone.utc).timestamp() - timestamp) > (CSRF_TOKEN_EXPIRY_HOURS * 3600):
+            return False
+        message = f"{session_token}:{timestamp_str}"
+        expected = hmac.new(CSRF_SECRET.encode(), message.encode(), hashlib.sha256).hexdigest()
+        return hmac.compare_digest(signature, expected)
+    except:
+        return False
+
+
+async def verify_csrf(request: Request, x_csrf_token: Optional[str] = Header(None), user: dict = Depends(get_current_user)):
+    """Verify CSRF token"""
+    if not x_csrf_token:
+        raise HTTPException(status_code=403, detail="CSRF token missing")
+    if not verify_csrf_token(x_csrf_token, user.get("session_token", "")):
+        raise HTTPException(status_code=403, detail="Invalid CSRF token")
+    return user
 
 
 # Rate limiter class
@@ -335,7 +372,7 @@ def validate_input_text(text: str):
 
 
 @app.post("/chat")
-async def chat(request: ChatRequest, response: Response, user: dict = Depends(get_current_user)):
+async def chat(request: ChatRequest, response: Response, user: dict = Depends(verify_csrf)):
     # Validate input text for code or injection (outside try-except)
     validate_input_text(request.message)
     
@@ -491,7 +528,7 @@ async def get_chat_ui():
 
 
 @app.post("/chats")
-async def create_chat(chat: Chat, response: Response, user: dict = Depends(get_current_user)):
+async def create_chat(chat: Chat, response: Response, user: dict = Depends(verify_csrf)):
     # Refresh session if needed
     new_token = await refresh_session_if_needed(user)
     if new_token:
@@ -550,7 +587,7 @@ async def get_chat_messages(chat_id: str, user: dict = Depends(get_current_user)
 
 
 @app.delete("/chats/{chat_id}")
-async def delete_chat(chat_id: str, user: dict = Depends(get_current_user)):
+async def delete_chat(chat_id: str, user: dict = Depends(verify_csrf)):
     # Verify ownership before deletion
     result = chats_collection.delete_one({"_id": chat_id, "user_id": user["_id"]})
     if result.deleted_count == 0:
@@ -561,7 +598,7 @@ async def delete_chat(chat_id: str, user: dict = Depends(get_current_user)):
 
 
 @app.put("/chats/{chat_id}")
-async def update_chat(chat_id: str, name: str, user: dict = Depends(get_current_user)):
+async def update_chat(chat_id: str, name: str, user: dict = Depends(verify_csrf)):
     # Verify ownership before update
     result = chats_collection.update_one(
         {"_id": chat_id, "user_id": user["_id"]},
@@ -706,6 +743,7 @@ async def get_user_info(user: dict = Depends(get_current_user)):
     days_since_registration = (datetime.now(timezone.utc) - created_at).days
     days_remaining = max(0, TRIAL_DAYS - days_since_registration)
     is_trial_active = check_trial_status(user)
+    csrf_token = generate_csrf_token(user["session_token"])
     
     return {
         "user_id": user["_id"],
@@ -713,12 +751,13 @@ async def get_user_info(user: dict = Depends(get_current_user)):
         "name": user.get("name", user["email"].split('@')[0]),
         "picture": user.get("picture"),
         "trial_days_remaining": days_remaining if user["email"] not in EXCLUDED_EMAILS else None,
-        "is_trial_active": is_trial_active
+        "is_trial_active": is_trial_active,
+        "csrf_token": csrf_token
     }
 
 
 @app.post("/chats/{chat_id}/share")
-async def share_chat(chat_id: str, user: dict = Depends(get_current_user)):
+async def share_chat(chat_id: str, user: dict = Depends(verify_csrf)):
     # Verify ownership
     chat = chats_collection.find_one({"_id": chat_id, "user_id": user["_id"]})
     if not chat:
