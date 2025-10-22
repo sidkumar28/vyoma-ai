@@ -100,6 +100,10 @@ REDIRECT_URI = f"{BASE_URL}/auth/callback"
 EXCLUDED_EMAILS = ["harshadpotdar02@gmail.com", "hpotdar51@gmail.com"]
 TRIAL_DAYS = 14
 
+# Session configuration
+SESSION_EXPIRY_HOURS = 24
+SESSION_REFRESH_THRESHOLD_HOURS = 6
+
 if not GOOGLE_CLIENT_ID or not GOOGLE_CLIENT_SECRET:
     logger.warning("Google OAuth credentials not found in .env file")
     logger.warning("Please add GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET to rag_agent/.env")
@@ -108,10 +112,70 @@ if not GOOGLE_CLIENT_ID or not GOOGLE_CLIENT_SECRET:
 async def get_current_user(session_token: Optional[str] = Cookie(None)):
     if not session_token:
         raise HTTPException(status_code=401, detail="Unauthorized")
+    
     user = users_collection.find_one({"session_token": session_token})
     if not user:
         raise HTTPException(status_code=401, detail="Unauthorized")
+    
+    # Check session expiry
+    if "session_expires_at" in user:
+        expires_at = datetime.fromisoformat(user["session_expires_at"])
+        if datetime.now(timezone.utc) > expires_at:
+            # Session expired, clear it
+            users_collection.update_one(
+                {"_id": user["_id"]},
+                {"$unset": {"session_token": "", "session_expires_at": ""}}
+            )
+            raise HTTPException(status_code=401, detail="Session expired")
+    
     return user
+
+
+def generate_session_token():
+    """Generate a secure session token"""
+    return secrets.token_urlsafe(32)
+
+
+def create_user_session(user_id: str):
+    """Create a new session for a user"""
+    session_token = generate_session_token()
+    expires_at = datetime.now(timezone.utc) + timedelta(hours=SESSION_EXPIRY_HOURS)
+    
+    users_collection.update_one(
+        {"_id": user_id},
+        {
+            "$set": {
+                "session_token": session_token,
+                "session_expires_at": expires_at.isoformat(),
+                "last_activity": datetime.now(timezone.utc).isoformat()
+            }
+        }
+    )
+    
+    return session_token, expires_at
+
+
+async def refresh_session_if_needed(user: dict):
+    """Refresh session token if it's close to expiry"""
+    if "session_expires_at" not in user:
+        return None
+    
+    expires_at = datetime.fromisoformat(user["session_expires_at"])
+    time_until_expiry = expires_at - datetime.now(timezone.utc)
+    
+    # Refresh if less than threshold hours remaining
+    if time_until_expiry < timedelta(hours=SESSION_REFRESH_THRESHOLD_HOURS):
+        new_token, new_expires = create_user_session(user["_id"])
+        logger.info(f"Session refreshed for user {user['_id']}")
+        return new_token
+    
+    # Update last activity
+    users_collection.update_one(
+        {"_id": user["_id"]},
+        {"$set": {"last_activity": datetime.now(timezone.utc).isoformat()}}
+    )
+    
+    return None
 
 
 # Rate limiter class
@@ -271,9 +335,21 @@ def validate_input_text(text: str):
 
 
 @app.post("/chat")
-async def chat(request: ChatRequest, user: dict = Depends(get_current_user)):
+async def chat(request: ChatRequest, response: Response, user: dict = Depends(get_current_user)):
     # Validate input text for code or injection (outside try-except)
     validate_input_text(request.message)
+    
+    # Refresh session if needed
+    new_token = await refresh_session_if_needed(user)
+    if new_token:
+        response.set_cookie(
+            key="session_token",
+            value=new_token,
+            httponly=True,
+            secure=IS_PRODUCTION,
+            samesite="strict",
+            max_age=SESSION_EXPIRY_HOURS * 3600
+        )
     
     try:
         # Apply rate limiting BEFORE processing
@@ -415,7 +491,19 @@ async def get_chat_ui():
 
 
 @app.post("/chats")
-async def create_chat(chat: Chat, user: dict = Depends(get_current_user)):
+async def create_chat(chat: Chat, response: Response, user: dict = Depends(get_current_user)):
+    # Refresh session if needed
+    new_token = await refresh_session_if_needed(user)
+    if new_token:
+        response.set_cookie(
+            key="session_token",
+            value=new_token,
+            httponly=True,
+            secure=IS_PRODUCTION,
+            samesite="strict",
+            max_age=SESSION_EXPIRY_HOURS * 3600
+        )
+    
     if not check_trial_status(user):
         raise HTTPException(status_code=403, detail="trial_expired")
     
@@ -486,9 +574,10 @@ async def update_chat(chat_id: str, name: str, user: dict = Depends(get_current_
 
 @app.post("/auth/logout")
 async def auth_logout(response: Response, user: dict = Depends(get_current_user)):
+    # Clear session token and expiry
     users_collection.update_one(
         {"_id": user["_id"]},
-        {"$unset": {"session_token": ""}}
+        {"$unset": {"session_token": "", "session_expires_at": ""}}
     )
     response.delete_cookie(
         key="session_token",
@@ -496,6 +585,7 @@ async def auth_logout(response: Response, user: dict = Depends(get_current_user)
         secure=IS_PRODUCTION,
         samesite="strict"
     )
+    logger.info(f"User {user['_id']} logged out")
     return {"status": "logged_out"}
 
 
@@ -588,16 +678,11 @@ async def auth_callback(request: Request):
         users_collection.insert_one(user_doc)
         user = user_doc
     
-    # Generate session token
-    session_token = secrets.token_urlsafe(32)
+    # Create session with expiry
+    session_token, expires_at = create_user_session(user["_id"])
     users_collection.update_one(
         {"_id": user["_id"]},
-        {
-            "$set": {
-                "session_token": session_token,
-                "last_login": datetime.now(timezone.utc).isoformat()
-            }
-        }
+        {"$set": {"last_login": datetime.now(timezone.utc).isoformat()}}
     )
     
     # Redirect to frontend with user info
@@ -608,8 +693,9 @@ async def auth_callback(request: Request):
         httponly=True,
         secure=IS_PRODUCTION,
         samesite="strict",
-        max_age=86400  # 24 hours
+        max_age=SESSION_EXPIRY_HOURS * 3600
     )
+    logger.info(f"User {user['_id']} logged in successfully")
     return redirect_response
 
 
@@ -694,8 +780,31 @@ async def health():
     return {"status": "healthy", "timestamp": datetime.now(timezone.utc).isoformat()}
 
 
+async def cleanup_expired_sessions():
+    """Background task to clean up expired sessions"""
+    while True:
+        try:
+            await asyncio.sleep(3600)  # Run every hour
+            now = datetime.now(timezone.utc).isoformat()
+            result = users_collection.update_many(
+                {"session_expires_at": {"$lt": now}},
+                {"$unset": {"session_token": "", "session_expires_at": ""}}
+            )
+            if result.modified_count > 0:
+                logger.info(f"Cleaned up {result.modified_count} expired sessions")
+        except Exception as e:
+            logger.error(f"Error cleaning up sessions: {e}")
+
+
 def open_browser():
     webbrowser.open("http://localhost:8000")
+
+
+@app.on_event("startup")
+async def startup_event():
+    """Start background tasks on app startup"""
+    asyncio.create_task(cleanup_expired_sessions())
+    logger.info("Background session cleanup task started")
 
 
 if __name__ == "__main__":
