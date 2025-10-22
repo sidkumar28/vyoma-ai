@@ -577,14 +577,31 @@ async function shareChat() {
         if (!response.ok) throw new Error('Failed to generate share link');
         
         const data = await response.json();
-        showShareModal(data.share_url);
+        showShareModal(data.share_url, data.share_id);
     } catch (error) {
         console.error('Error sharing chat:', error);
         alert('Failed to generate share link');
     }
 }
 
-function showShareModal(shareUrl) {
+async function revokeShare(shareId) {
+    try {
+        const response = await fetch(`/chats/${activeChat}/share/${shareId}`, {
+            method: 'DELETE',
+            headers: { 'X-CSRF-Token': csrfToken },
+            credentials: 'include'
+        });
+        
+        if (!response.ok) throw new Error('Failed to revoke share');
+        alert('Share link revoked successfully');
+        document.querySelector('.share-modal')?.remove();
+    } catch (error) {
+        console.error('Error revoking share:', error);
+        alert('Failed to revoke share link');
+    }
+}
+
+function showShareModal(shareUrl, shareId) {
     const modal = document.createElement('div');
     modal.className = 'share-modal';
     modal.innerHTML = `
@@ -600,8 +617,11 @@ function showShareModal(shareUrl) {
                 </button>
             </div>
             <p class="share-info">
-                Anyone with this link can view this conversation. The link does not expire.
+                Anyone with this link can view this conversation.
             </p>
+            <button class="revoke-share-btn" onclick="revokeShare('${shareId}')" style="background:#e74c3c;color:#fff;border:none;padding:8px 16px;border-radius:6px;cursor:pointer;margin-top:10px;">
+                Revoke Link
+            </button>
         </div>
     `;
     

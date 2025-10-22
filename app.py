@@ -768,12 +768,46 @@ async def share_chat(chat_id: str, user: dict = Depends(verify_csrf)):
         "_id": share_id,
         "chat_id": chat_id,
         "user_id": user["_id"],
-        "created_at": datetime.now(timezone.utc).isoformat()
+        "created_at": datetime.now(timezone.utc).isoformat(),
+        "revoked": False
     }
     shared_chats_collection.insert_one(shared_chat_doc)
+    logger.info(f"Chat {chat_id} shared by user {user['_id']} with share_id {share_id}")
     
     share_url = f"{BASE_URL}/shared/{share_id}"
     return {"share_url": share_url, "share_id": share_id}
+
+
+@app.delete("/chats/{chat_id}/share/{share_id}")
+async def revoke_shared_chat(chat_id: str, share_id: str, user: dict = Depends(verify_csrf)):
+    # Verify ownership
+    shared_chat = shared_chats_collection.find_one({"_id": share_id, "chat_id": chat_id, "user_id": user["_id"]})
+    if not shared_chat:
+        raise HTTPException(status_code=404, detail="Shared chat not found")
+    
+    shared_chats_collection.update_one(
+        {"_id": share_id},
+        {"$set": {"revoked": True, "revoked_at": datetime.now(timezone.utc).isoformat()}}
+    )
+    logger.info(f"Share {share_id} revoked by user {user['_id']}")
+    return {"status": "revoked"}
+
+
+@app.get("/chats/{chat_id}/shares")
+async def list_shared_links(chat_id: str, user: dict = Depends(get_current_user)):
+    # Verify ownership
+    chat = chats_collection.find_one({"_id": chat_id, "user_id": user["_id"]})
+    if not chat:
+        raise HTTPException(status_code=404, detail="Chat not found")
+    
+    shares = list(shared_chats_collection.find({"chat_id": chat_id, "user_id": user["_id"]}))
+    return [{
+        "share_id": share["_id"],
+        "share_url": f"{BASE_URL}/shared/{share['_id']}",
+        "created_at": share["created_at"],
+        "revoked": share.get("revoked", False),
+        "revoked_at": share.get("revoked_at")
+    } for share in shares]
 
 
 @app.get("/shared/{share_id}")
@@ -781,6 +815,9 @@ async def get_shared_chat(share_id: str):
     shared_chat = shared_chats_collection.find_one({"_id": share_id})
     if not shared_chat:
         raise HTTPException(status_code=404, detail="Shared chat not found")
+    
+    if shared_chat.get("revoked", False):
+        raise HTTPException(status_code=403, detail="This shared link has been revoked")
     
     chat = chats_collection.find_one({"_id": shared_chat["chat_id"]})
     if not chat:
@@ -801,6 +838,9 @@ async def get_shared_chat_messages(share_id: str):
     shared_chat = shared_chats_collection.find_one({"_id": share_id})
     if not shared_chat:
         raise HTTPException(status_code=404, detail="Shared chat not found")
+    
+    if shared_chat.get("revoked", False):
+        raise HTTPException(status_code=403, detail="This shared link has been revoked")
     
     chat = chats_collection.find_one({"_id": shared_chat["chat_id"]})
     if not chat:
