@@ -5,11 +5,12 @@ import threading
 import secrets
 import asyncio
 import logging
+import re
 from datetime import datetime, timezone, timedelta
 from collections import deque
 from fastapi import FastAPI, HTTPException, Request, Cookie, Depends, Response
 from fastapi.staticfiles import StaticFiles
-from fastapi.responses import HTMLResponse, RedirectResponse
+from fastapi.responses import HTMLResponse, RedirectResponse, JSONResponse
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
 from typing import List, Optional
@@ -29,6 +30,18 @@ logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
 
 app = FastAPI()
+
+# Custom exception for unsafe input
+class UnsafeInputException(Exception):
+    def __init__(self, message: str):
+        self.message = message
+
+@app.exception_handler(UnsafeInputException)
+async def unsafe_input_exception_handler(request: Request, exc: UnsafeInputException):
+    return JSONResponse(
+        status_code=400,
+        content={"detail": exc.message or "Your input seems unsafe. Please ask in normal language."}
+    )
 
 # Environment configuration
 ENV = os.getenv("ENV", "development")
@@ -230,8 +243,38 @@ def check_trial_status(user):
     return days_since_registration < TRIAL_DAYS
 
 
+def validate_input_text(text: str):
+    if not text or not text.strip():
+        raise UnsafeInputException("Input cannot be empty.")
+
+    # Block HTML/script tags
+    if re.search(r'<\s*script|<\s*iframe|<\s*object|<\s*embed', text, re.IGNORECASE):
+        raise UnsafeInputException("HTML or script tags are not allowed.")
+
+    # Block common code/snippet patterns (SQL, Python, JS, PHP)
+    code_patterns = [
+        r'(SELECT|INSERT|UPDATE|DELETE|DROP|CREATE|ALTER)\s+(FROM|INTO|TABLE|DATABASE)',
+        r'(import|from)\s+\w+',
+        r'(function|const|let|var)\s+\w*\s*[=\(]',
+        r'(public|private|class)\s+\w+',
+        r'<\?php',
+    ]
+
+    for pattern in code_patterns:
+        if re.search(pattern, text, re.IGNORECASE):
+            raise UnsafeInputException("Detected code or snippet. Please ask your question in natural language.")
+
+    # Too many special characters check
+    special_chars = sum(1 for c in text if not c.isalnum() and not c.isspace())
+    if len(text) > 0 and (special_chars / len(text)) > 0.3:
+        raise UnsafeInputException("Too many special characters detected. Please use plain language.")
+
+
 @app.post("/chat")
 async def chat(request: ChatRequest, user: dict = Depends(get_current_user)):
+    # Validate input text for code or injection (outside try-except)
+    validate_input_text(request.message)
+    
     try:
         # Apply rate limiting BEFORE processing
         await rag_rate_limiter.acquire(user["_id"])
@@ -348,6 +391,8 @@ async def chat(request: ChatRequest, user: dict = Depends(get_current_user)):
         
         return {"response": final_response, "session_id": request.session_id}
     
+    except UnsafeInputException:
+        raise
     except HTTPException:
         raise
     except Exception as e:

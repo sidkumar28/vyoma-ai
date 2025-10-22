@@ -362,6 +362,32 @@ async function sendMessage() {
             })
         });
 
+        if (response.status === 400) {
+            const data = await response.json();
+            
+            // Remove loading message
+            messages = messages.filter(m => m.id !== loadingMsg.id);
+            document.querySelector(`[data-id="${loadingMsg.id}"]`)?.remove();
+            
+            // Remove the user message that caused the error
+            messages = messages.filter(m => m.id !== userMessage.id);
+            
+            // Show error message in chat
+            const errorMsg = {
+                id: Date.now() + 3,
+                content: data.detail || 'Your input was flagged as unsafe. Please enter a normal question.',
+                isUser: false,
+                agent: 'System',
+                isError: true
+            };
+            messages.push(errorMsg);
+            renderMessages();
+            
+            isSending = false;
+            sendButton.disabled = false;
+            return;
+        }
+
         const data = await response.json();
         
         if (data.session_id) {
