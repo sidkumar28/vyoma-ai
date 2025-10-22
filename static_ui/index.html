@@ -78,7 +78,12 @@
 
         <!-- Main Content -->
         <main class="main-content" id="mainContent">
-            <div class="chat-container">
+            <div class="query-balance-bar" id="queryBalanceBar">
+                <span class="balance-label">Queries Remaining:</span>
+                <span class="balance-value" id="balanceValue">0</span>
+                <button class="topup-btn" id="topupBtn" onclick="showTopUpModal()">Top-Up</button>
+            </div>
+            <div class="chat-container" style="flex: 1; overflow: hidden;">
                 <div class="chat-messages" id="chatMessages">
                     <div class="welcome-section" id="welcomeSection">
                         <h2 class="welcome-title">Welcome to Vyoma.AI</h2>

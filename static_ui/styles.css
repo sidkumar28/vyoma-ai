@@ -2,9 +2,9 @@
 
 :root {
   --bg-color: #f8f8f6;
-  --primary-color: #6b8e78;
-  --accent1-color: #7fa88f;
-  --accent2-color: #5a7a66;
+  --primary-color: #64748b;
+  --accent1-color: #475569;
+  --accent2-color: #334155;
   --text-color: #2f2f2f;
   --sidebar-bg: rgba(47, 47, 47, 0.95);
   --sidebar-text: #ffffff;
@@ -56,9 +56,9 @@ body {
 
 .sidebar {
   width: 280px;
-  background: linear-gradient(180deg, rgba(75, 105, 85, 0.95) 0%, rgba(60, 85, 70, 0.98) 100%);
+  background: linear-gradient(180deg, rgba(71, 85, 105, 0.95) 0%, rgba(51, 65, 85, 0.98) 100%);
   backdrop-filter: blur(24px);
-  border-right: 1px solid rgba(107, 142, 120, 0.3);
+  border-right: 1px solid rgba(100, 116, 139, 0.3);
   display: flex;
   flex-direction: column;
   height: 100vh;
@@ -90,7 +90,7 @@ body {
   left: 1.5rem;
   right: 1.5rem;
   height: 1px;
-  background: linear-gradient(90deg, transparent, rgba(107, 142, 120, 0.3), transparent);
+  background: linear-gradient(90deg, transparent, rgba(30, 58, 138, 0.3), transparent);
 }
 
 .toggle-btn {
@@ -119,10 +119,10 @@ body {
 
 .toggle-btn:hover {
   background: rgba(255, 255, 255, 0.15);
-  border-color: rgba(107, 142, 120, 0.5);
+  border-color: rgba(30, 58, 138, 0.5);
   color: white;
   transform: scale(1.05);
-  box-shadow: 0 4px 12px rgba(107, 142, 120, 0.3);
+  box-shadow: 0 4px 12px rgba(30, 58, 138, 0.3);
 }
 
 .sidebar.collapsed {
@@ -173,9 +173,9 @@ body {
 }
 
 .sidebar.collapsed .chat-item.active {
-  background: rgba(139, 195, 155, 0.35);
-  border-color: rgba(139, 195, 155, 0.6);
-  box-shadow: 0 2px 12px rgba(107, 142, 120, 0.3);
+  background: rgba(37, 99, 235, 0.35);
+  border-color: rgba(37, 99, 235, 0.6);
+  box-shadow: 0 2px 12px rgba(30, 58, 138, 0.3);
 }
 
 .sidebar.collapsed .chat-item::before {
@@ -294,7 +294,7 @@ body {
 .new-chat-btn:hover {
   background: linear-gradient(135deg, rgba(255, 255, 255, 0.25) 0%, rgba(255, 255, 255, 0.15) 100%);
   transform: translateY(-1px);
-  box-shadow: 0 6px 20px rgba(107, 142, 120, 0.3);
+  box-shadow: 0 6px 20px rgba(30, 58, 138, 0.3);
   border-color: rgba(255, 255, 255, 0.3);
   color: #ffffff;
 }
@@ -332,7 +332,7 @@ body {
 .share-chat-btn:hover {
   background: linear-gradient(135deg, rgba(255, 255, 255, 0.25) 0%, rgba(255, 255, 255, 0.15) 100%);
   transform: translateY(-1px);
-  box-shadow: 0 6px 20px rgba(107, 142, 120, 0.3);
+  box-shadow: 0 6px 20px rgba(30, 58, 138, 0.3);
   border-color: rgba(255, 255, 255, 0.3);
   color: #ffffff;
 }
@@ -489,7 +489,7 @@ body {
   outline: none;
   border-color: rgba(255, 255, 255, 0.4);
   background: rgba(255, 255, 255, 0.1);
-  box-shadow: 0 0 0 2px rgba(107, 142, 120, 0.2);
+  box-shadow: 0 0 0 2px rgba(30, 58, 138, 0.2);
 }
 
 .search-input::placeholder {
@@ -528,7 +528,7 @@ body {
   background: linear-gradient(135deg, rgba(255, 255, 255, 0.2) 0%, rgba(255, 255, 255, 0.1) 100%);
   border-color: rgba(255, 255, 255, 0.3);
   color: #ffffff;
-  box-shadow: 0 2px 8px rgba(107, 142, 120, 0.2);
+  box-shadow: 0 2px 8px rgba(30, 58, 138, 0.2);
 }
 
 .chat-name {
@@ -585,12 +585,76 @@ body {
 }
 
 .chat-list::-webkit-scrollbar-thumb {
-  background: rgba(255, 255, 255, 0.3);
+  background: rgba(30, 58, 138, 0.5);
   border-radius: 2px;
 }
 
 .chat-list::-webkit-scrollbar-thumb:hover {
-  background: rgba(255, 255, 255, 0.5);
+  background: rgba(30, 58, 138, 0.7);
+}
+
+.query-balance-bar {
+  flex-shrink: 0;
+  background: linear-gradient(135deg, #64748b 0%, #475569 100%);
+  padding: 8px 20px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  border-radius: 10px;
+  margin-bottom: 1rem;
+  box-shadow: 0 4px 12px rgba(100, 116, 139, 0.3);
+  transition: all 0.3s ease;
+  width: fit-content;
+  margin-left: auto;
+  margin-right: auto;
+}
+
+.query-balance-bar.balance-low {
+  background: linear-gradient(135deg, #f39c12 0%, #e67e22 100%);
+}
+
+.query-balance-bar.balance-zero {
+  background: linear-gradient(135deg, #e74c3c 0%, #c0392b 100%);
+  animation: pulse-warning 2s infinite;
+}
+
+@keyframes pulse-warning {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.85; }
+}
+
+.balance-label {
+  color: white;
+  font-size: 14px;
+  font-weight: 500;
+}
+
+.balance-value {
+  color: white;
+  font-size: 20px;
+  font-weight: 700;
+  min-width: 40px;
+  text-align: center;
+}
+
+.topup-btn {
+  background: #475569 !important;
+  border: 2px solid #475569 !important;
+  color: white !important;
+  padding: 6px 16px !important;
+  border-radius: 8px !important;
+  cursor: pointer !important;
+  font-size: 13px !important;
+  font-weight: 500 !important;
+  font-family: 'DM Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif !important;
+  margin-left: 16px !important;
+  transition: all 0.2s ease !important;
+}
+
+.topup-btn:hover {
+  background: #64748b !important;
+  border-color: #64748b !important;
 }
 
 .main-content {
@@ -601,6 +665,8 @@ body {
   overflow: hidden;
   transition: all 0.4s cubic-bezier(0.4, 0, 0.2, 1);
   position: relative;
+  display: flex;
+  flex-direction: column;
 }
 
 .main-content.expanded {
@@ -613,8 +679,6 @@ body {
   border-radius: 16px;
   padding: 1.5rem;
   position: relative;
-  overflow: hidden;
-  height: 100%;
   display: flex;
   flex-direction: column;
 }
@@ -683,7 +747,7 @@ body {
 .suggestion-card:hover {
   border-color: var(--primary-color);
   transform: translateY(-4px);
-  box-shadow: 0 8px 20px rgba(107, 142, 120, 0.15);
+  box-shadow: 0 8px 20px rgba(30, 58, 138, 0.15);
 }
 
 .card-icon {
@@ -742,14 +806,14 @@ body {
 .user-message {
   background: #deddda;
   margin-left: auto;
-  border: 1px solid rgba(107, 142, 120, 0.3);
+  border: 1px solid rgba(100, 116, 139, 0.3);
   color: var(--text-color);
 }
 
 .bot-message {
   background: #ececea;
   margin-right: auto;
-  border: 1px solid rgba(107, 142, 120, 0.2);
+  border: 1px solid rgba(100, 116, 139, 0.2);
   color: var(--text-color);
 }
 
@@ -791,8 +855,8 @@ body {
 .copy-button {
   margin-top: 0.75rem;
   padding: 0.5rem 1rem;
-  background: rgba(107, 142, 120, 0.1);
-  border: 1px solid rgba(107, 142, 120, 0.3);
+  background: rgba(100, 116, 139, 0.1);
+  border: 1px solid rgba(100, 116, 139, 0.3);
   border-radius: 8px;
   color: var(--primary-color);
   font-size: 0.85rem;
@@ -806,8 +870,8 @@ body {
 }
 
 .copy-button:hover {
-  background: rgba(107, 142, 120, 0.2);
-  border-color: rgba(107, 142, 120, 0.5);
+  background: rgba(100, 116, 139, 0.2);
+  border-color: rgba(100, 116, 139, 0.5);
   transform: translateY(-1px);
 }
 
@@ -862,8 +926,8 @@ body {
 }
 
 .input-container:focus-within {
-  border-color: rgba(107, 142, 120, 0.5);
-  box-shadow: 0 4px 12px rgba(107, 142, 120, 0.2);
+  border-color: rgba(100, 116, 139, 0.5);
+  box-shadow: 0 4px 12px rgba(100, 116, 139, 0.2);
 }
 
 .input-container.centered-input {
@@ -917,15 +981,15 @@ body {
 }
 
 .send-button:not(:disabled) {
-  background: #6b8e78;
+  background: #64748b;
   color: #ffffff;
-  box-shadow: 0 2px 8px rgba(107, 142, 120, 0.3);
+  box-shadow: 0 2px 8px rgba(100, 116, 139, 0.3);
 }
 
 .send-button:hover:not(:disabled) {
-  background: #5a7a66;
+  background: #475569;
   transform: translateY(-2px) scale(1.02);
-  box-shadow: 0 4px 16px rgba(107, 142, 120, 0.4);
+  box-shadow: 0 4px 16px rgba(100, 116, 139, 0.4);
 }
 
 .send-button:active:not(:disabled) {
@@ -956,13 +1020,13 @@ body {
 }
 
 .chat-messages::-webkit-scrollbar-thumb {
-  background: rgba(107, 142, 120, 0.6);
+  background: rgba(100, 116, 139, 0.6);
   border-radius: 4px;
   transition: all 0.3s ease;
 }
 
 .chat-messages::-webkit-scrollbar-thumb:hover {
-  background: rgba(107, 142, 120, 0.8);
+  background: rgba(100, 116, 139, 0.8);
 }
 
 @media (max-width: 768px) {

@@ -102,6 +102,15 @@ REDIRECT_URI = f"{BASE_URL}/auth/callback"
 EXCLUDED_EMAILS = ["harshadpotdar02@gmail.com", "hpotdar51@gmail.com"]
 TRIAL_DAYS = 14
 
+# Query pricing tiers (amount: queries)
+QUERY_PRICING = {
+    99: 20,
+    499: 105,
+    999: 215,
+    1999: 440,
+    4999: 1100
+}
+
 # Session configuration
 SESSION_EXPIRY_HOURS = 24
 SESSION_REFRESH_THRESHOLD_HOURS = 6
@@ -334,6 +343,10 @@ class Chat(BaseModel):
     session_id: str
 
 
+class TopUpRequest(BaseModel):
+    amount: int
+
+
 def check_trial_status(user):
     """Check if user's trial has expired"""
     if user["email"] in EXCLUDED_EMAILS:
@@ -342,6 +355,25 @@ def check_trial_status(user):
     created_at = datetime.fromisoformat(user["created_at"])
     days_since_registration = (datetime.now(timezone.utc) - created_at).days
     return days_since_registration < TRIAL_DAYS
+
+
+def check_query_balance(user):
+    """Check if user has queries remaining"""
+    if user["email"] in EXCLUDED_EMAILS:
+        return True
+    return user.get("query_balance", 0) > 0
+
+
+def deduct_query(user_id: str):
+    """Deduct one query from user balance (only if balance > 0)"""
+    result = users_collection.update_one(
+        {"_id": user_id, "query_balance": {"$gt": 0}},
+        {
+            "$inc": {"query_balance": -1, "total_queries_used": 1},
+            "$set": {"last_query_at": datetime.now(timezone.utc).isoformat()}
+        }
+    )
+    return result.modified_count > 0
 
 
 def validate_input_text(text: str):
@@ -375,6 +407,10 @@ def validate_input_text(text: str):
 async def chat(request: ChatRequest, response: Response, user: dict = Depends(verify_csrf)):
     # Validate input text for code or injection (outside try-except)
     validate_input_text(request.message)
+    
+    # Check query balance
+    if not check_query_balance(user):
+        raise HTTPException(status_code=403, detail="no_queries_remaining")
     
     # Refresh session if needed
     new_token = await refresh_session_if_needed(user)
@@ -502,7 +538,20 @@ async def chat(request: ChatRequest, response: Response, user: dict = Depends(ve
             except Exception as e:
                 logger.error(f"Error saving messages to MongoDB: {str(e)}")
         
-        return {"response": final_response, "session_id": request.session_id}
+        # Deduct query after successful response
+        if deduct_query(user["_id"]):
+            updated_user = users_collection.find_one({"_id": user["_id"]})
+            new_balance = updated_user.get("query_balance", 0)
+            logger.info(f"Query deducted for user {user['_id']}, remaining: {new_balance}")
+        else:
+            new_balance = 0
+            logger.warning(f"Failed to deduct query for user {user['_id']} - balance already 0")
+        
+        return {
+            "response": final_response, 
+            "session_id": request.session_id,
+            "queries_remaining": new_balance
+        }
     
     except UnsafeInputException:
         raise
@@ -710,7 +759,10 @@ async def auth_callback(request: Request):
             "email": user_info["email"],
             "name": user_info.get("name", user_info["email"].split('@')[0]),
             "picture": user_info.get("picture"),
-            "created_at": datetime.now(timezone.utc).isoformat()
+            "created_at": datetime.now(timezone.utc).isoformat(),
+            "query_balance": 0,
+            "total_queries_used": 0,
+            "total_queries_purchased": 0
         }
         users_collection.insert_one(user_doc)
         user = user_doc
@@ -752,6 +804,8 @@ async def get_user_info(user: dict = Depends(get_current_user)):
         "picture": user.get("picture"),
         "trial_days_remaining": days_remaining if user["email"] not in EXCLUDED_EMAILS else None,
         "is_trial_active": is_trial_active,
+        "query_balance": user.get("query_balance", 0),
+        "total_queries_used": user.get("total_queries_used", 0),
         "csrf_token": csrf_token
     }
 
@@ -852,6 +906,50 @@ async def get_shared_chat_messages(share_id: str):
         msg.pop("chat_id", None)
     
     return {"chat_name": chat["name"], "messages": messages}
+
+
+@app.post("/topup")
+async def topup(request: TopUpRequest, user: dict = Depends(verify_csrf)):
+    if request.amount not in QUERY_PRICING:
+        raise HTTPException(status_code=400, detail="Invalid top-up amount")
+    
+    queries_to_add = QUERY_PRICING[request.amount]
+    
+    result = users_collection.update_one(
+        {"_id": user["_id"]},
+        {
+            "$inc": {
+                "query_balance": queries_to_add,
+                "total_queries_purchased": queries_to_add
+            },
+            "$set": {
+                "last_topup_amount": request.amount,
+                "last_topup_date": datetime.now(timezone.utc).isoformat()
+            }
+        }
+    )
+    
+    logger.info(f"User {user['_id']} topped up ₹{request.amount} for {queries_to_add} queries")
+    
+    return {
+        "status": "success",
+        "amount": request.amount,
+        "queries_added": queries_to_add,
+        "new_balance": user.get("query_balance", 0) + queries_to_add
+    }
+
+
+@app.get("/pricing")
+async def get_pricing():
+    return {
+        "tiers": [
+            {"amount": 99, "queries": 20, "bonus": 0},
+            {"amount": 499, "queries": 105, "bonus": 5},
+            {"amount": 999, "queries": 215, "bonus": 15},
+            {"amount": 1999, "queries": 440, "bonus": 40},
+            {"amount": 4999, "queries": 1100, "bonus": 100}
+        ]
+    }
 
 
 @app.get("/health")

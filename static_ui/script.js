@@ -77,15 +77,27 @@ function updateUserProfile() {
     
     document.getElementById('userName').textContent = currentUser.name;
     
-    // Show trial info if applicable
     const emailEl = document.getElementById('userEmail');
-    if (currentUser.trial_days_remaining !== null && currentUser.trial_days_remaining !== undefined) {
-        emailEl.textContent = `${currentUser.email} (Trial: ${currentUser.trial_days_remaining} days left)`;
-        if (currentUser.trial_days_remaining <= 3) {
-            emailEl.style.color = '#e74c3c';
+    const queryBalance = currentUser.query_balance || 0;
+    emailEl.textContent = currentUser.email;
+    
+    // Update top balance bar
+    const balanceValue = document.getElementById('balanceValue');
+    const balanceBar = document.getElementById('queryBalanceBar');
+    if (balanceValue && balanceBar) {
+        // Hide for excluded emails, show for everyone else
+        if (currentUser.email === 'harshadpotdar02@gmail.com' || currentUser.email === 'hpotdar51@gmail.com') {
+            balanceBar.style.display = 'none';
+        } else {
+            balanceBar.style.display = 'flex';
+            balanceValue.textContent = queryBalance;
+            balanceBar.className = 'query-balance-bar';
+            if (queryBalance === 0) {
+                balanceBar.classList.add('balance-zero');
+            } else if (queryBalance < 10) {
+                balanceBar.classList.add('balance-low');
+            }
         }
-    } else {
-        emailEl.textContent = currentUser.email;
     }
     
     const avatar = document.getElementById('userAvatar');
@@ -397,10 +409,38 @@ async function sendMessage() {
             return;
         }
 
+        if (response.status === 403) {
+            const data = await response.json();
+            if (data.detail === 'no_queries_remaining') {
+                messages = messages.filter(m => m.id !== loadingMsg.id);
+                document.querySelector(`[data-id="${loadingMsg.id}"]`)?.remove();
+                messages = messages.filter(m => m.id !== userMessage.id);
+                showNoQueriesModal();
+                isSending = false;
+                sendButton.disabled = false;
+                return;
+            }
+        }
+
         const data = await response.json();
         
         if (data.session_id) {
             sessionId = data.session_id;
+        }
+        
+        if (data.queries_remaining !== undefined) {
+            currentUser.query_balance = data.queries_remaining;
+            const balanceValue = document.getElementById('balanceValue');
+            const balanceBar = document.getElementById('queryBalanceBar');
+            if (balanceValue) {
+                balanceValue.textContent = data.queries_remaining;
+                balanceBar.className = 'query-balance-bar';
+                if (data.queries_remaining === 0) {
+                    balanceBar.classList.add('balance-zero');
+                } else if (data.queries_remaining < 10) {
+                    balanceBar.classList.add('balance-low');
+                }
+            }
         }
         
         // Remove loading message
@@ -644,6 +684,136 @@ function copyShareLink(button, url) {
         console.error('Failed to copy:', err);
         alert('Failed to copy link');
     });
+}
+
+function showNoQueriesModal() {
+    const modal = document.createElement('div');
+    modal.style.cssText = 'position:fixed;top:0;left:0;right:0;bottom:0;background:rgba(0,0,0,0.85);display:flex;align-items:center;justify-content:center;z-index:10000;backdrop-filter:blur(4px)';
+    modal.innerHTML = `
+        <div style="background:#fff;padding:40px;border-radius:16px;max-width:500px;text-align:center;box-shadow:0 20px 60px rgba(0,0,0,0.3)">
+            <h2 style="color:#e74c3c;margin-bottom:20px;font-size:24px;font-weight:600">No Queries Remaining</h2>
+            <p style="color:#64748b;margin-bottom:30px;line-height:1.6;font-size:15px">
+                You've used all your queries. Top-up now to continue using Vyoma.AI
+            </p>
+            <button onclick="showTopUpModal();this.closest('div').parentElement.remove()" style="background:#64748b;color:#fff;border:none;padding:14px 32px;border-radius:10px;cursor:pointer;font-size:16px;font-weight:600;margin-right:10px;transition:all 0.3s">
+                View Plans
+            </button>
+            <button onclick="this.closest('div').parentElement.remove()" style="background:#e2e8f0;color:#475569;border:none;padding:14px 32px;border-radius:10px;cursor:pointer;font-size:16px;font-weight:600;transition:all 0.3s">
+                Close
+            </button>
+        </div>
+    `;
+    document.body.appendChild(modal);
+}
+
+async function showTopUpModal() {
+    const response = await fetch('/pricing');
+    const data = await response.json();
+    
+    const planInfo = {
+        99: { label: 'Starter', desc: 'Perfect for testing', badge: '' },
+        499: { label: 'Basic', desc: 'Great for regular use', badge: 'POPULAR' },
+        999: { label: 'Pro', desc: 'Best for daily users', badge: 'RECOMMENDED' },
+        1999: { label: 'Business', desc: 'For moderate usage', badge: '' },
+        4999: { label: 'Enterprise', desc: 'Heavy users - Best Value!', badge: 'BEST VALUE' }
+    };
+    
+    const modal = document.createElement('div');
+    modal.style.cssText = 'position:fixed;top:0;left:0;right:0;bottom:0;background:rgba(0,0,0,0.85);display:flex;align-items:center;justify-content:center;z-index:10000;backdrop-filter:blur(4px)';
+    modal.innerHTML = `
+        <style>
+            @keyframes borderRotate {
+                0% { background-position: 0% 50%; }
+                50% { background-position: 100% 50%; }
+                100% { background-position: 0% 50%; }
+            }
+            .plan-card-wrapper {
+                position: relative;
+                padding: 3px;
+                border-radius: 12px;
+                background: linear-gradient(90deg, #64748b, #64748b, white, white, #64748b, #64748b);
+                background-size: 300% 300%;
+                animation: borderRotate 2s linear infinite;
+            }
+            .plan-card-inner {
+                background: linear-gradient(135deg,#64748b,#475569);
+                border-radius: 10px;
+                width: 100%;
+                height: 100%;
+            }
+        </style>
+        <div style="background:#fff;padding:40px;border-radius:16px;max-width:1000px;width:90%;box-shadow:0 20px 60px rgba(0,0,0,0.3)">
+            <h2 style="color:#334155;margin-bottom:10px;font-size:28px;font-weight:600">Choose Your Plan</h2>
+            <p style="color:#64748b;margin-bottom:30px;font-size:14px">Select the perfect plan for your needs</p>
+            <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:20px;margin-bottom:30px">
+                ${data.tiers.map(tier => {
+                    const info = planInfo[tier.amount];
+                    const isPopular = tier.amount === 499 || tier.amount === 999;
+                    if (isPopular) {
+                        return `
+                        <div style="position:relative">
+                            ${info.badge ? `<div style="position:absolute;top:-12px;left:50%;transform:translateX(-50%);background:#22c55e;color:#fff;font-size:9px;font-weight:700;padding:5px 12px;border-radius:12px;letter-spacing:0.5px;z-index:10;box-shadow:0 2px 8px rgba(34,197,94,0.3)">${info.badge}</div>` : ''}
+                            <div class="plan-card-wrapper">
+                                <button onclick="topUp(${tier.amount})" class="plan-card-inner" style="border:none;padding:${info.badge ? '32px 16px 24px' : '24px 16px'};cursor:pointer;text-align:center;transition:all 0.3s">
+                                    <div style="font-size:12px;font-weight:600;color:#fff;margin-bottom:8px;text-transform:uppercase;letter-spacing:1px">${info.label}</div>
+                                    <div style="font-size:32px;font-weight:700;color:#fff;margin-bottom:4px">₹${tier.amount}</div>
+                                    <div style="font-size:20px;font-weight:600;color:rgba(255,255,255,0.9);margin-bottom:8px">${tier.queries} Queries</div>
+                                    ${tier.bonus > 0 ? `<div style="font-size:12px;color:#86efac;font-weight:600">+${tier.bonus} Bonus Queries!</div>` : '<div style="height:18px"></div>'}
+                                    <div style="font-size:11px;color:rgba(255,255,255,0.8);margin-top:8px;line-height:1.4">${info.desc}</div>
+                                </button>
+                            </div>
+                        </div>
+                        `;
+                    } else {
+                        return `
+                        <div style="position:relative">
+                            ${info.badge ? `<div style="position:absolute;top:-12px;left:50%;transform:translateX(-50%);background:#22c55e;color:#fff;font-size:9px;font-weight:700;padding:5px 12px;border-radius:12px;letter-spacing:0.5px;z-index:10;box-shadow:0 2px 8px rgba(34,197,94,0.3)">${info.badge}</div>` : ''}
+                            <button onclick="topUp(${tier.amount})" style="width:100%;background:#f8f9fa;border:2px solid #e2e8f0;padding:${info.badge ? '32px 16px 24px' : '24px 16px'};border-radius:12px;cursor:pointer;text-align:center;transition:all 0.3s">
+                                <div style="font-size:12px;font-weight:600;color:#64748b;margin-bottom:8px;text-transform:uppercase;letter-spacing:1px">${info.label}</div>
+                                <div style="font-size:32px;font-weight:700;color:#334155;margin-bottom:4px">₹${tier.amount}</div>
+                                <div style="font-size:20px;font-weight:600;color:#475569;margin-bottom:8px">${tier.queries} Queries</div>
+                                ${tier.bonus > 0 ? `<div style="font-size:12px;color:#22c55e;font-weight:600">+${tier.bonus} Bonus Queries!</div>` : '<div style="height:18px"></div>'}
+                                <div style="font-size:11px;color:#94a3b8;margin-top:8px;line-height:1.4">${info.desc}</div>
+                            </button>
+                        </div>
+                        `;
+                    }
+                }).join('')}
+            </div>
+            <button onclick="this.closest('div').parentElement.remove()" style="background:#e2e8f0;color:#475569;border:none;padding:12px 30px;border-radius:8px;cursor:pointer;font-size:14px;font-weight:600;transition:all 0.3s">
+                Close
+            </button>
+        </div>
+    `;
+    document.body.appendChild(modal);
+}
+
+async function topUp(amount) {
+    try {
+        const response = await fetch('/topup', {
+            method: 'POST',
+            headers: {
+                'Content-Type': 'application/json',
+                'X-CSRF-Token': csrfToken
+            },
+            credentials: 'include',
+            body: JSON.stringify({ amount })
+        });
+        
+        const data = await response.json();
+        
+        if (response.ok) {
+            alert(`Success! Added ${data.queries_added} queries. New balance: ${data.new_balance}`);
+            currentUser.query_balance = data.new_balance;
+            updateUserProfile();
+            document.querySelectorAll('[style*="z-index:10000"]').forEach(el => el.remove());
+        } else {
+            alert('Top-up failed. Please try again.');
+        }
+    } catch (error) {
+        console.error('Top-up error:', error);
+        alert('Top-up failed. Please try again.');
+    }
 }
 
 // Initialize app
