@@ -104,41 +104,31 @@ async def get_current_user(session_token: Optional[str] = Cookie(None)):
 # Rate limiter class
 class RateLimiter:
     def __init__(self, max_requests=8, time_window=60):
-        """
-        Rate limiter: max_requests per time_window seconds
-        Conservative: 8 requests per minute (RagManagedDb Basic can handle ~10-15)
-        """
         self.max_requests = max_requests
         self.time_window = time_window
-        self.requests = deque()
+        self.requests = {}
         self.lock = asyncio.Lock()
     
-    async def acquire(self):
+    async def acquire(self, identifier: str = "global"):
         async with self.lock:
             now = datetime.now(timezone.utc)
             
-            # Remove requests outside time window
-            while self.requests and (now - self.requests[0]).total_seconds() > self.time_window:
-                self.requests.popleft()
+            if identifier not in self.requests:
+                self.requests[identifier] = deque()
             
-            # If at limit, calculate wait time
-            if len(self.requests) >= self.max_requests:
-                oldest = self.requests[0]
-                wait_until = oldest + timedelta(seconds=self.time_window)
-                sleep_time = (wait_until - now).total_seconds()
-                
-                if sleep_time > 0:
-                    logger.warning(f"Rate limit reached. Waiting {sleep_time:.1f}s...")
-                    await asyncio.sleep(sleep_time)
-                    # Recurse after sleeping
-                    return await self.acquire()
+            user_requests = self.requests[identifier]
             
-            # Record this request
-            self.requests.append(now)
+            while user_requests and (now - user_requests[0]).total_seconds() > self.time_window:
+                user_requests.popleft()
+            
+            if len(user_requests) >= self.max_requests:
+                raise HTTPException(status_code=429, detail="Rate limit exceeded. Please try again later.")
+            
+            user_requests.append(now)
 
-
-# Initialize rate limiter (10 RAG queries per minute)
-rag_rate_limiter = RateLimiter(max_requests=10, time_window=60)
+# Initialize rate limiters
+rag_rate_limiter = RateLimiter(max_requests=20, time_window=60) # 20 requests per minute for RAG
+auth_rate_limiter = RateLimiter(max_requests=5, time_window=60) # 5 requests per minute for auth
 
 
 # MongoDB-backed session service
@@ -244,7 +234,7 @@ def check_trial_status(user):
 async def chat(request: ChatRequest, user: dict = Depends(get_current_user)):
     try:
         # Apply rate limiting BEFORE processing
-        await rag_rate_limiter.acquire()
+        await rag_rate_limiter.acquire(user["_id"])
         
         if not check_trial_status(user):
             raise HTTPException(status_code=403, detail="trial_expired")
@@ -465,7 +455,11 @@ async def auth_logout(response: Response, user: dict = Depends(get_current_user)
 
 
 @app.get("/auth/login")
-async def auth_login():
+async def auth_login(request: Request):
+    # Rate limit by IP
+    client_ip = request.client.host
+    await auth_rate_limiter.acquire(client_ip)
+    
     if not GOOGLE_CLIENT_ID or not GOOGLE_CLIENT_SECRET:
         raise HTTPException(status_code=500, detail="OAuth not configured")
     
@@ -497,6 +491,10 @@ async def auth_login():
 
 @app.get("/auth/callback")
 async def auth_callback(request: Request):
+    # Rate limit by IP
+    client_ip = request.client.host
+    await auth_rate_limiter.acquire(client_ip)
+    
     code = request.query_params.get("code")
     
     if not code:
