@@ -384,13 +384,14 @@ def validate_input_text(text: str):
     if re.search(r'<\s*script|<\s*iframe|<\s*object|<\s*embed', text, re.IGNORECASE):
         raise UnsafeInputException("HTML or script tags are not allowed.")
 
-    # Block common code/snippet patterns (SQL, Python, JS, PHP)
+    # Block common code/snippet patterns - more specific to avoid false positives
     code_patterns = [
-        r'(SELECT|INSERT|UPDATE|DELETE|DROP|CREATE|ALTER)\s+(FROM|INTO|TABLE|DATABASE)',
-        r'(import|from)\s+\w+',
-        r'(function|const|let|var)\s+\w*\s*[=\(]',
-        r'(public|private|class)\s+\w+',
+        r'\b(SELECT|INSERT|UPDATE|DELETE|DROP|CREATE|ALTER)\s+(FROM|INTO|TABLE|DATABASE)\b',
+        r'^\s*(import|from)\s+\w+\s*(import|as)',
+        r'\b(function|const|let|var)\s+\w+\s*[=\(]',
+        r'\b(public|private|protected)\s+(class|static|void)\s+\w+',
         r'<\?php',
+        r'def\s+\w+\s*\(',
     ]
 
     for pattern in code_patterns:
@@ -399,7 +400,7 @@ def validate_input_text(text: str):
 
     # Too many special characters check
     special_chars = sum(1 for c in text if not c.isalnum() and not c.isspace())
-    if len(text) > 0 and (special_chars / len(text)) > 0.3:
+    if len(text) > 0 and (special_chars / len(text)) > 0.35:
         raise UnsafeInputException("Too many special characters detected. Please use plain language.")
 
 
