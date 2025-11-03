@@ -1,190 +1,213 @@
-# Vertex AI RAG Agent with ADK
+# Vyoma Legal AI - Intelligent Legal Assistant
 
-This repository contains a Google Agent Development Kit (ADK) implementation of a Retrieval Augmented Generation (RAG) agent using Google Cloud Vertex AI.
+A powerful AI-powered legal assistant built with Google Cloud Vertex AI, designed to help legal professionals with document analysis, research, and case preparation.
 
-## Overview
+## 🚀 Features
 
-The Vertex AI RAG Agent allows you to:
-
-- Query document corpora with natural language questions
-- List available document corpora
-- Create new document corpora
-- Add new documents to existing corpora
-- Get detailed information about specific corpora
-- Delete corpora when they're no longer needed
-
-## Prerequisites
-
-- A Google Cloud account with billing enabled
-- A Google Cloud project with the Vertex AI API enabled
-- Appropriate access to create and manage Vertex AI resources
-- Python 3.9+ environment
-
-## Setting Up Google Cloud Authentication
-
-Before running the agent, you need to set up authentication with Google Cloud:
-
-1. **Install Google Cloud CLI**:
-   - Visit [Google Cloud SDK](https://cloud.google.com/sdk/docs/install) for installation instructions for your OS
-
-2. **Initialize the Google Cloud CLI**:
-   ```bash
-   gcloud init
-   ```
-   This will guide you through logging in and selecting your project.
-
-3. **Set up Application Default Credentials**:
-   ```bash
-   gcloud auth application-default login
-   ```
-   This will open a browser window for authentication and store credentials in:
-   `~/.config/gcloud/application_default_credentials.json`
-
-4. **Verify Authentication**:
-   ```bash
-   gcloud auth list
-   gcloud config list
-   ```
-
-5. **Enable Required APIs** (if not already enabled):
-   ```bash
-   gcloud services enable aiplatform.googleapis.com
-   ```
-
-## Installation
-
-1. **Set up a virtual environment**:
-   ```bash
-   python -m venv .venv
-   source .venv/bin/activate  # On Windows: .venv\Scripts\activate
-   ```
-
-2. **Install Dependencies**:
-   ```bash
-   pip install -r requirements.txt
-   ```
-
-## Using the Agent
-
-The agent provides the following functionality through its tools:
-
-### 1. Query Documents
-Allows you to ask questions and get answers from your document corpus:
-- Automatically retrieves relevant information from the specified corpus
-- Generates informative responses based on the retrieved content
-
-### 2. List Corpora
-Shows all available document corpora in your project:
-- Displays corpus names and basic information
-- Helps you understand what data collections are available
-
-### 3. Create Corpus
-Create a new empty document corpus:
-- Specify a custom name for your corpus
-- Sets up the corpus with recommended embedding model configuration
-- Prepares the corpus for document ingestion
-
-### 4. Add New Data
-Add documents to existing corpora or create new ones:
-- Supports Google Drive URLs and GCS (Google Cloud Storage) paths
-- Automatically creates new corpora if they don't exist
-
-### 5. Get Corpus Information
-Provides detailed information about a specific corpus:
-- Shows document count, file metadata, and creation time
-- Useful for understanding corpus contents and structure
-
-### 6. Delete Corpus
-Removes corpora that are no longer needed:
-- Requires confirmation to prevent accidental deletion
-- Permanently removes the corpus and all associated files
-
-## Features
-
+- **AI-Powered Legal Research**: Query legal documents and get intelligent responses
+- **Document Corpus Management**: Create, manage, and query multiple document collections
 - **Multi-turn Conversations**: Maintain context across multiple questions
-- **Chat History**: All conversations are saved and can be accessed later
-- **Search Chats**: Quickly find past conversations using the search bar
+- **Chat History**: Save and search through past conversations
 - **Share Conversations**: Generate shareable links for any conversation
 - **User Authentication**: Secure Google OAuth login
-- **Trial Period**: 14-day free trial for new users
+- **Trial System**: 14-day free trial for new users
+- **Query Management**: Flexible pricing tiers for different usage needs
 
-## Troubleshooting
+## 🏗️ Architecture
 
-If you encounter issues:
+- **Frontend**: React.js with Vite, TailwindCSS
+- **Backend**: FastAPI with Python
+- **Database**: MongoDB for chat storage and user management
+- **AI Engine**: Google Cloud Vertex AI with RAG (Retrieval Augmented Generation)
+- **Authentication**: Google OAuth 2.0
+- **Session Management**: JWT tokens with secure cookie handling
 
-- **Authentication Problems**:
-  - Run `gcloud auth application-default login` again
-  - Check if your service account has the necessary permissions
+## 📋 Prerequisites
 
-- **API Errors**:
-  - Ensure the Vertex AI API is enabled: `gcloud services enable aiplatform.googleapis.com`
-  - Verify your project has billing enabled
+- Python 3.9+
+- Node.js 16+
+- MongoDB (local or Atlas)
+- Google Cloud Project with Vertex AI API enabled
+- Google OAuth credentials
 
-- **Quota Issues**:
-  - Check your Google Cloud Console for any quota limitations
-  - Request quota increases if needed
+## 🛠️ Local Development Setup
 
-- **Missing Dependencies**:
-  - Ensure all requirements are installed: `pip install -r requirements.txt`
+### 1. Clone the Repository
+```bash
+git clone <repository-url>
+cd Vyoma-Legal
+```
 
-## Additional Resources
+### 2. Backend Setup
+```bash
+# Install Python dependencies
+pip install -r requirements.txt
 
-- [Vertex AI RAG Documentation](https://cloud.google.com/vertex-ai/generative-ai/docs/rag-overview)
-- [Google Agent Development Kit (ADK) Documentation](https://github.com/google/agents-framework)
-- [Google Cloud Authentication Guide](https://cloud.google.com/docs/authentication)
+# Set up environment variables
+cp rag_agent/.env.example rag_agent/.env
+# Edit .env with your credentials
+```
 
-## Configuration
+### 3. Frontend Setup
+```bash
+cd frontend
+npm install
+npm run dev
+```
 
-Create a `.env` file in the `rag_agent` directory with the following variables:
+### 4. Start the Backend
+```bash
+python app.py
+```
 
+## 🌐 Production Deployment
+
+### Phase 1: Database Migration (MongoDB Atlas)
+1. Create MongoDB Atlas account (free tier: 512MB)
+2. Create a new cluster in your preferred region
+3. Get connection string and update `MONGO_URL` in production environment
+
+### Phase 2: Backend Deployment (Google Cloud Run)
+1. Build and deploy to Google Cloud Run:
+```bash
+gcloud run deploy vyoma-legal-backend \
+  --source . \
+  --platform managed \
+  --region us-east4 \
+  --allow-unauthenticated
+```
+
+### Phase 3: Frontend Deployment (Vercel)
+1. Connect your repository to Vercel
+2. Set environment variables:
+   - `REACT_APP_BACKEND_URL`: Your Cloud Run URL
+3. Deploy automatically on push to main branch
+
+### Phase 4: Environment Configuration
+
+#### Production Environment Variables
 ```bash
 # Google Cloud Configuration
 GOOGLE_CLOUD_PROJECT="your-project-id"
-GOOGLE_CLOUD_LOCATION="us-central1"
+GOOGLE_CLOUD_LOCATION="us-east4"
 GOOGLE_GENAI_USE_VERTEXAI="True"
 
 # OAuth Configuration
 GOOGLE_CLIENT_ID="your-google-client-id"
 GOOGLE_CLIENT_SECRET="your-google-client-secret"
 
-# MongoDB Configuration
-MONGO_URI="mongodb://localhost:27017/"
+# Database
+MONGO_URL="mongodb+srv://username:password@cluster.mongodb.net/vyoma_ai"
 
-# Base URL Configuration
-# Development: http://localhost:8000
-# Production: https://yourdomain.com
-BASE_URL="http://localhost:8000"
+# Security
+JWT_SECRET="your-jwt-secret"
+ENV="production"
+
+# URLs
+REACT_APP_BACKEND_URL="https://your-app.run.app"
+BASE_URL="https://your-app.vercel.app"
+
+# RAG Configuration
+DEFAULT_CORPUS_NAME="your-corpus-name"
 ```
 
-## Running the Agent
+## 🔧 Configuration
 
-To run the agent, use the following command:
+### Google Cloud Setup
+1. Enable Vertex AI API
+2. Create service account with appropriate permissions
+3. Download service account key (for local development)
+4. Set up Application Default Credentials for production
 
-```bash
-python app.py
-```
+### OAuth Setup
+1. Go to Google Cloud Console → APIs & Credentials
+2. Create OAuth 2.0 Client ID
+3. Add authorized origins and redirect URIs:
+   - Development: `http://localhost:8000`
+   - Production: `https://your-domain.vercel.app`
 
-This will start a FastAPI server on port 8000. You can access the agent interface at `http://localhost:8000`.
+## 📊 Usage
 
-## Chat Sharing Feature
+### For End Users
+1. Visit the application URL
+2. Click "Login with Google"
+3. Start asking legal questions
+4. Create new chats for different topics
+5. Share conversations using the share button
 
-You can now share your conversations with others:
+### For Administrators
+- Monitor usage through Google Cloud Console
+- Manage user queries and billing
+- Update document corpus as needed
 
-1. **Generate Share Link**: Click the share button (🔗) in the sidebar next to "New Chat"
-2. **Copy Link**: A modal will appear with a unique shareable link
-3. **Share**: Send the link to anyone - they can view the conversation without logging in
-4. **View Shared Chat**: Recipients can click the link to see the full conversation in a read-only format
+## 💰 Pricing Structure
 
-Note: Shared links do not expire and anyone with the link can view the conversation.
+| Amount (₹) | Queries | Bonus |
+|------------|---------|-------|
+| 99         | 20      | 0     |
+| 499        | 105     | 5     |
+| 999        | 215     | 15    |
+| 1999       | 440     | 40    |
+| 4999       | 1100    | 100   |
 
-### Production Configuration
+## 🔒 Security Features
 
-When deploying to production, set the `BASE_URL` environment variable to your production domain:
+- HTTPS enforcement in production
+- CSRF protection
+- Rate limiting (20 requests/minute for queries)
+- Input validation and sanitization
+- Secure session management
+- SQL injection prevention
 
-```bash
-# In your .env file or environment variables
-BASE_URL="https://yourdomain.com"
-```
+## 📈 Monitoring & Analytics
 
-This ensures share links use your production URL instead of localhost.
+- Google Cloud Logging for backend monitoring
+- Error tracking and performance metrics
+- User analytics through built-in feedback system
+- Query usage tracking
 
+## 🚀 Deployment Checklist
+
+- [ ] MongoDB Atlas cluster created and configured
+- [ ] Google Cloud Run service deployed
+- [ ] Vercel frontend deployed
+- [ ] Environment variables configured
+- [ ] OAuth credentials updated for production domain
+- [ ] SSL certificates configured
+- [ ] Rate limiting configured
+- [ ] Monitoring and logging set up
+
+## 🔄 CI/CD Pipeline (Optional)
+
+For automated deployments:
+1. Set up GitHub Actions
+2. Configure deployment secrets
+3. Automate testing and deployment on push
+
+## 📞 Support & Feedback
+
+- Built-in feedback collection system
+- Direct user interviews for improvements
+- Email support for technical issues
+
+## 🤝 Contributing
+
+1. Fork the repository
+2. Create a feature branch
+3. Make your changes
+4. Submit a pull request
+
+## 📄 License
+
+This project is proprietary software. All rights reserved.
+
+## 🔗 Links
+
+- [Google Cloud Vertex AI Documentation](https://cloud.google.com/vertex-ai/docs)
+- [MongoDB Atlas](https://www.mongodb.com/atlas)
+- [Vercel Deployment Guide](https://vercel.com/docs)
+- [Google Cloud Run Documentation](https://cloud.google.com/run/docs)
+
+---
+
+**Note**: This application is designed for legal professionals and should be used in compliance with applicable laws and regulations. Always verify AI-generated content with qualified legal experts.
