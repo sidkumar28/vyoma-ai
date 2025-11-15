@@ -99,8 +99,8 @@ BASE_URL = os.getenv("BASE_URL", "http://localhost:8000")
 REDIRECT_URI = f"{BASE_URL}/auth/callback"
 
 # Excluded emails from trial restrictions
-EXCLUDED_EMAILS = ["harshadpotdar02@gmail.com", "hpotdar51@gmail.com"]
-TRIAL_DAYS = 14
+EXCLUDED_EMAILS = ["harshadpotdar02@gmail.com", "hpotdar51@gmail.com","sidofficial28@gmail.com"]
+TRIAL_DAYS = 365
 
 # Query pricing tiers (amount: queries)
 QUERY_PRICING = {
@@ -975,7 +975,7 @@ async def cleanup_expired_sessions():
 
 
 def open_browser():
-    webbrowser.open("http://localhost:8000")
+    webbrowser.open("http://localhost:8001")
 
 
 @app.on_event("startup")
@@ -987,6 +987,6 @@ async def startup_event():
 
 if __name__ == "__main__":
     # Open browser in a separate thread to avoid blocking
-    threading.Timer(1.5, open_browser).start()
+    threading.Timer(1.5, lambda: webbrowser.open("http://localhost:8000")).start()
     logger.info("Starting Legal RAG Assistant on http://localhost:8000")
     uvicorn.run(app, host="0.0.0.0", port=8000)

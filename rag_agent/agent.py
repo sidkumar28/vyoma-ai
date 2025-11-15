@@ -8,7 +8,7 @@ from .tools.format_as_memo import format_as_memo
 root_agent = Agent(
     name="RagAgent",
     # Using Gemini 2.0 Flash for faster responses
-    model="gemini-2.0-flash",
+    model="gemini-2.5-flash",
     description="Vertex AI RAG Agent",
     tools=[
         rag_query,
